@@ -25,7 +25,7 @@ function health_checks(): array {
 }
 
 return [
-    'title' => ['ar' => 'فحص النظام والنسخ', 'en' => 'Health & backup'], 'icon' => '✚', 'group' => 'system', 'order' => 99, 'version' => 1,
+    'title' => ['ar' => 'فحص النظام والنسخ', 'en' => 'Health & backup'], 'icon' => '✚', 'group' => 'health', 'order' => 99, 'version' => 1,
     'actions' => [
         'test_github' => function (): void {
             require_once modules_dir() . '/projects/github.php';

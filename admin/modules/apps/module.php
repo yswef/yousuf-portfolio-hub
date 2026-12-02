@@ -20,7 +20,7 @@ const APPS_ADMIN_SORTS = [
 const APPS_PRICES = ['free' => 'مجاني', 'paid' => 'مدفوع', 'donation' => 'تبرّع'];
 
 return [
-    'title' => ['ar' => 'التطبيقات والتنزيلات', 'en' => 'Apps & downloads'], 'icon' => '⬇', 'group' => 'content', 'order' => 30, 'version' => 1,
+    'title' => ['ar' => 'التطبيقات والتنزيلات', 'en' => 'Apps & downloads'], 'icon' => '⬇', 'group' => 'app', 'order' => 30, 'version' => 1,
     'schema' => fn(array $T) => [
         "CREATE TABLE IF NOT EXISTS apps (id {$T['id']}, project_id INT NULL UNIQUE, slug VARCHAR(190) UNIQUE, name VARCHAR(190), description TEXT NULL, platform VARCHAR(100) NULL,
           requirements TEXT NULL, install_notes TEXT NULL, price_type VARCHAR(20) DEFAULT 'free', price_note VARCHAR(190) NULL, version VARCHAR(60) NULL,

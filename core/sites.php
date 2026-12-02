@@ -80,11 +80,16 @@ function site_sync_pages(int $siteId, string $slug): void {
 /** True when the visitor holds a valid admin session (reads the admin cookie only; never creates a session for ordinary visitors). */
 function is_admin_viewer(): bool {
     if (empty($_COOKIE['ysid_admin'])) return false;
-    if (session_status() !== PHP_SESSION_ACTIVE) { session_name('ysid_admin'); @session_start(['read_and_close' => true, 'cookie_httponly' => true, 'cookie_secure' => is_https(), 'cookie_samesite' => 'Lax']); }
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        if (headers_sent()) return false;      // session_name()/session_start() would only raise warnings after output began
+        session_name('ysid_admin'); @session_start(['read_and_close' => true, 'cookie_httponly' => true, 'cookie_secure' => is_https(), 'cookie_samesite' => 'Lax']);
+    }
     return !empty($_SESSION['admin_id']) && (time() - (int)($_SESSION['last'] ?? 0)) <= 8 * 3600;
 }
 /** Inject the Mother Panel floating return button into hosted-site HTML (locked/private → Admin ONLY). */
 function site_inject_fab(string $html, bool $lockedOrAdminOnly): string {
+    // الصفحة الثابتة نفسها لازم تحمل <meta name="yd-fab" content="on"> في رأسها، وإلا ما يُحقن الزر إطلاقاً.
+    if (!preg_match('/<meta\s[^>]*name=["\']yd-fab["\'][^>]*content=["\']on["\']/i', $html)) return $html;
     $btn = function_exists('render_floating_return_btn')
         ? render_floating_return_btn($lockedOrAdminOnly)
         : '<a target="_top" href="' . e($lockedOrAdminOnly ? url('admin/') : url('')) . '" style="position:fixed;bottom:20px;inset-inline-end:20px;z-index:99999;display:inline-flex;padding:10px 18px;border-radius:999px;background:#0d9488;color:#fff;font:700 13px system-ui;text-decoration:none">'

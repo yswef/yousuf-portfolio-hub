@@ -12,6 +12,7 @@ const BOARDS_PANEL_TABS = [
     'devices'      => ['label' => 'الأجهزة',         'icon' => '📱'],
     'releases'     => ['label' => 'الإصدارات والتحديثات', 'icon' => '⬆'],
     'content'      => ['label' => 'المحتوى والإعدادات', 'icon' => '⚙'],
+    'api'          => ['label' => 'الـ API', 'icon' => '🔌'],
     'licenses'     => ['label' => 'التراخيص',       'icon' => '🔑'],
     'requirements' => ['label' => 'متطلبات التطبيق', 'icon' => '📋'],
     'handoff'      => ['label' => 'ملف التسليم',    'icon' => '📦'],
@@ -48,6 +49,37 @@ function boards_panel_tab_bar(int $id, string $cur): void {
         echo '<a class="btn ' . ($k === $cur ? '' : 'ghost') . ' sm" href="' . e(boards_panel_url($id, $k)) . '">' . e($t['icon'] . ' ' . $t['label']) . '</a>';
     }
     echo '</div>';
+}
+
+const BOARDS_API_ENDPOINTS = [
+    ['status', 'GET'], ['auth/register', 'POST'], ['auth/login', 'POST'], ['auth/session', 'GET'],
+    ['auth/logout', 'POST'], ['sync', 'POST'], ['releases/check', 'POST'], ['content', 'GET'],
+    ['licenses/verify', 'POST'], ['licenses/activate', 'POST'], ['telemetry', 'POST'], ['control', 'GET/POST'],
+];
+
+/** جدول نقاط الـ API لهذا التطبيق: الرابط الكامل + المسار النسبي + الرؤوس، مع زر نسخ مستقل لكل عنصر. */
+function boards_api_table(array $b): void {
+    $base = site_origin() . '/api/v1/';
+    $hint = (string)($b['api_token_hint'] ?? '');
+    $maskedHeader = 'X-App-Token: ' . ($hint !== '' ? $hint : 'mp_app_••••');
+    echo '<div class="panel"><h2>بوابة الـ API الموحّدة (JSON فقط)</h2>';
+    echo '<p class="muted">اللوحة الأم وحدها تملك الكود والتوكنات؛ اللوحات الفرعية بلا كود مستقل. كل استدعاء يُسجَّل في <code>audit_log</code> و<code>sync_log</code> مع <code>req_id</code> فريد.</p>';
+    echo '<p class="row"><span class="muted">عنوان api_base:</span> <code dir="ltr">' . e($base) . '</code> ' . boards_copy_btn_html($base, '📋 نسخ api_base') . '</p>';
+    echo '<div class="tw"><table><thead><tr><th>النقطة</th><th>الطريقة</th><th>الرابط الكامل</th><th>المسار النسبي</th><th>الرؤوس</th></tr></thead><tbody>';
+    foreach (BOARDS_API_ENDPOINTS as [$ep, $method]) {
+        $full = $base . $ep;
+        $rel = '/api/v1/' . $ep;
+        echo '<tr><td>' . e($ep) . '</td><td dir="ltr">' . e($method) . '</td>'
+           . '<td dir="ltr" style="white-space:nowrap">' . e($full) . ' ' . boards_copy_btn_html($full, '📋') . '</td>'
+           . '<td dir="ltr" style="white-space:nowrap">' . e($rel) . ' ' . boards_copy_btn_html($rel, '📋') . '</td>'
+           . '<td dir="ltr" style="white-space:nowrap">' . e($maskedHeader) . ' ' . boards_copy_btn_html($maskedHeader, '📋') . '</td></tr>';
+    }
+    echo '</tbody></table></div></div>';
+}
+
+/** مثل boards_copy_btn() لكن يُرجع HTML بدل ما يطبعه مباشرة، للاستخدام داخل سطر واحد. */
+function boards_copy_btn_html(string $text, string $label): string {
+    return '<button type="button" class="btn ghost sm" data-copy="' . e($text) . '">' . e($label) . '</button>';
 }
 
 function boards_panel_fab(): void {
@@ -89,10 +121,10 @@ function boards_panel_view(int $id, string $tab): void {
         if (!empty($b['description'])) echo '<p>' . e($b['description']) . '</p>';
         echo '<div class="row"><a class="btn ghost sm" href="' . e(adm_url('boards', ['edit' => $id])) . '">✏ تعديل البيانات الأساسية</a>';
         echo '<a class="btn ghost sm" href="' . e(adm_url('requirements', ['app_id' => $id])) . '">📋 فتح متطلبات التطبيق</a></div></div>';
-        echo '<div class="panel"><h2>بوابة الـ API الموحّدة (JSON فقط)</h2>';
-        echo '<p class="muted">اللوحة الأم وحدها تملك الكود والتوكنات؛ اللوحات الفرعية بلا كود مستقل. كل استدعاء يُسجَّل في <code>audit_log</code> و<code>sync_log</code> مع <code>req_id</code> فريد.</p>';
-        echo '<pre dir="ltr" style="text-align:left">Base: ' . e(site_origin() . '/api/v1/') . "\nHeader: X-App-Token: mp_app_...  (or Authorization: Bearer ...)\nEndpoints: status · auth/register · auth/login · auth/session · auth/logout · sync · releases/check · content · licenses/verify · licenses/activate · telemetry · control</pre>";
-        echo '</div>';
+    }
+
+    if ($tab === 'api') {
+        boards_api_table($b);
     }
 
     if ($tab === 'users') {

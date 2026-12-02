@@ -160,7 +160,8 @@ function crud_view(array $mod, array $c): void {
     if (isset($c['fields']['hidden'])) { $visOpts['visible'] = 'ظاهر للزوار'; $visOpts['hidden'] = 'مخفي'; }
     if (isset($c['fields']['published'])) { $visOpts['pub'] = 'منشور'; $visOpts['draft'] = 'مسودة'; }
     if (isset($c['fields']['featured'])) { $visOpts['featured'] = '★ مميّز فقط'; }
-    $vis = array_key_exists((string)($_GET['vis'] ?? ''), $visOpts) ? (string)$_GET['vis'] : '';
+    $visReq = (string)($_GET['vis'] ?? '');
+    $vis = array_key_exists($visReq, $visOpts) ? $visReq : '';
     if ($vis === 'visible' && isset($c['fields']['hidden'])) $where .= ' AND hidden=0';
     elseif ($vis === 'hidden' && isset($c['fields']['hidden'])) $where .= ' AND hidden=1';
     elseif ($vis === 'pub' && isset($c['fields']['published'])) $where .= ' AND published=1';

@@ -22,7 +22,7 @@ function key_boards_opts(): array {
 }
 
 return [
-    'title' => ['ar' => 'مولّد مفاتيح التطبيقات', 'en' => 'App keys generator'], 'icon' => '🔑', 'group' => 'app', 'order' => 18, 'version' => 1,
+    'title' => ['ar' => 'مولّد مفاتيح التطبيقات', 'en' => 'App keys generator'], 'icon' => '🔑', 'group' => 'api', 'order' => 18, 'version' => 1,
     'schema' => fn(array $T) => [
         "CREATE TABLE IF NOT EXISTS app_keys (id {$T['id']}, board_id INT NULL, key_code VARCHAR(100) UNIQUE, key_type VARCHAR(20) DEFAULT 'license',
           plan VARCHAR(100) NULL, email VARCHAR(190) NULL, status VARCHAR(20) DEFAULT 'active', uses INT DEFAULT 0, max_uses INT DEFAULT 1,

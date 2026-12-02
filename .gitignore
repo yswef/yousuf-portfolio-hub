@@ -1,15 +1,7 @@
+# أسرار وبيانات تشغيلية لا تُرفع إلى Git
 config.php
-install.lock
-data/*
-!data/.htaccess
-!data/update/
+data/backups/
+data/php-error.log
+data/*.sqlite
+data/update/*
 !data/update/.htaccess
-assets/uploads/*
-!assets/uploads/.htaccess
-!assets/uploads/.gitkeep
-
-# helper files (never committed)
-repo_info.md
-GIT_COMMANDS.md
-git_*.sh
-commit_helper*

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 return [
-    'title' => ['ar' => 'التحليلات', 'en' => 'Analytics'], 'icon' => '▤', 'group' => 'system', 'order' => 80, 'version' => 1,
+    'title' => ['ar' => 'التحليلات', 'en' => 'Analytics'], 'icon' => '▤', 'group' => 'health', 'order' => 80, 'version' => 1,
     'schema' => fn(array $T) => [
         "CREATE TABLE IF NOT EXISTS visits (id {$T['id']}, ts INT, visitor VARCHAR(32), path VARCHAR(190), lang VARCHAR(5) NULL, country VARCHAR(10) NULL,
           device VARCHAR(20) NULL, browser VARCHAR(30) NULL, referrer VARCHAR(190) NULL, is_bot INT DEFAULT 0)" . $T['tail'],

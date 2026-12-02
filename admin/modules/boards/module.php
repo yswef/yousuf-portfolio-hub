@@ -555,6 +555,7 @@ return [
     'view' => function (array $mod): void {
         if (isset($_GET['panel'])) { boards_panel_view((int)$_GET['panel'], (string)($_GET['tab'] ?? 'overview')); return; }
         if (isset($_GET['edit'])) { boards_edit((int)$_GET['edit']); return; }
+        if (($_GET['view'] ?? '') === 'prompts') { boards_prompts_view(); return; }
         boards_list();
     },
 ];
@@ -579,6 +580,7 @@ function boards_list(): void {
     echo '<div class="boards-bar">';
     echo '<button type="button" class="btn" data-modal-open="newBoard">＋ لوحة جديدة</button>';
     btn_post('boards', 'import_from_apps', [], '⚡ استيراد من التطبيقات', 'btn ghost');
+    echo '<a class="btn ghost" href="' . e(adm_url('boards', ['view' => 'prompts'])) . '">🧠 البرومتات</a>';
     echo '<form method="get" class="inline" style="display:flex;gap:8px;align-items:center"><input type="hidden" name="m" value="boards">'
        . ($q !== '' ? '<input type="hidden" name="q" value="' . e($q) . '">' : '')
        . ($fType !== '' ? '<input type="hidden" name="type" value="' . e($fType) . '">' : '')
@@ -641,6 +643,22 @@ function boards_list(): void {
             echo '<textarea class="prompt-box" readonly>' . e($prompt) . '</textarea>';
             echo '<div class="row" style="margin-top:12px">' . boards_copy_btn($prompt, '📋 نسخ البرومت') . '<button type="button" class="btn ghost" data-modal-close>إغلاق</button></div></div></div>';
         }
+    }
+}
+
+/** تبويب البرومتات: قائمة واحدة بكل برومتات التطبيقات المسجَّلة، كل واحد باسم ووصف سطر واحد وزر نسخ — بلا أي قيمة سرية. */
+function boards_prompts_view(): void {
+    adm_h('البرومتات', 'برومت بناء/تحديث لوحة كل تطبيق — انسخه وأرسله للموديل المسؤول عن ذلك التطبيق فقط.');
+    echo '<div class="row" style="margin-bottom:12px"><a class="btn ghost sm" href="' . e(adm_url('boards')) . '">← رجوع إلى لوحات الإدارة</a></div>';
+    $boards = rows('SELECT * FROM boards ORDER BY name');
+    if (!$boards) { echo '<div class="board-empty"><p>لا توجد تطبيقات مسجَّلة بعد.</p></div>'; return; }
+    foreach ($boards as $b) {
+        $desc = boards_type_label($b) . ' · ' . (BOARDS_STATUS[$b['status']] ?? $b['status']) . (!empty($b['app_version']) ? ' · v' . $b['app_version'] : '');
+        echo '<div class="panel" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">';
+        echo '<div style="flex:1;min-width:200px"><b>' . e($b['name']) . '</b><p class="muted" style="margin:2px 0 0">' . e($desc) . '</p></div>';
+        echo boards_copy_btn_html(boards_prompt($b), '📋 نسخ البرومت');
+        echo '<a class="btn ghost sm" href="' . e(boards_panel_url((int)$b['id'])) . '">🎛 فتح اللوحة</a>';
+        echo '</div>';
     }
 }
 

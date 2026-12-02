@@ -1,7 +1,14 @@
 <?php
 declare(strict_types=1);
 
-const ADM_GROUPS = ['content' => 'المحتوى', 'app' => 'التطبيقات والأنظمة', 'system' => 'النظام'];
+const ADM_GROUPS = [
+    'overview'  => 'نظرة عامة',
+    'app'       => 'التطبيقات والألواح',
+    'content'   => 'المحتوى والإصدارات',
+    'api'       => 'المستخدمون والـ API',
+    'health'    => 'الأجهزة والتشخيص',
+    'system'    => 'الإعدادات والنظام',
+];
 
 function adm_url(string $m = 'dashboard', array $q = []): string {
     return url('admin/') . '?' . http_build_query(['m' => $m] + $q);
@@ -53,11 +60,13 @@ function adm_head(string $cur): void {
   <button class="burger" data-side-toggle aria-label="menu">☰</button></div>
   <nav>
     <a class="<?= $cur === 'dashboard' ? 'on' : '' ?>" href="<?= adm_url() ?>"><i>⌂</i>الرئيسية</a>
-    <?php foreach (ADM_GROUPS as $g => $gl): if (empty($groups[$g])) continue; ?>
-      <div class="grp"><?= e($gl) ?></div>
+    <?php foreach (ADM_GROUPS as $g => $gl): if (empty($groups[$g])) continue;
+        $hasActive = false; foreach ($groups[$g] as $m) if ($cur === $m['id']) { $hasActive = true; break; } ?>
+      <details class="grp-box"<?= $hasActive ? ' open' : '' ?>><summary class="grp"><?= e($gl) ?></summary>
       <?php foreach ($groups[$g] as $m): $b = isset($m['badge']) ? (int)($m['badge'])() : 0; ?>
         <a class="<?= $cur === $m['id'] ? 'on' : '' ?>" href="<?= adm_url($m['id']) ?>"><i><?= e($m['icon']) ?></i><?= e(adm_title($m)) ?><?= $b ? '<b class="pill">' . $b . '</b>' : '' ?></a>
       <?php endforeach; ?>
+      </details>
     <?php endforeach; ?>
   </nav>
   <div class="side-bot">

@@ -12,7 +12,7 @@ const PROJ_PUBLIC_SORTS = [
 ];
 
 return crud_module([
-    'title' => ['ar' => 'المشاريع', 'en' => 'Projects'], 'icon' => '▣', 'group' => 'content', 'order' => 20, 'version' => 1,
+    'title' => ['ar' => 'المشاريع', 'en' => 'Projects'], 'icon' => '▣', 'group' => 'app', 'order' => 20, 'version' => 1,
     'table' => 'projects', 'one' => 'مشروع', 'new_label' => 'مشروع جديد (يدوي)',
     'schema' => fn(array $T) => [
         "CREATE TABLE IF NOT EXISTS projects (id {$T['id']}, gh_id BIGINT NULL UNIQUE, slug VARCHAR(190) UNIQUE, name VARCHAR(190), title_i18n TEXT NULL,

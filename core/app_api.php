@@ -167,6 +167,11 @@ function app_api_require_session(int $appId, array $in, string $reqId, string $e
     return $sess;
 }
 
+/** Forum authors are shown by display name; if only an e-mail exists, show its local part (never the full address). */
+function app_api_public_author(string $author): string {
+    return str_contains($author, '@') ? explode('@', $author)[0] : $author;
+}
+
 function app_api_upsert_device(int $appId, ?int $userId, array $in): ?int {
     $uid = mb_substr(trim((string)($in['device_uid'] ?? $in['device_id'] ?? '')), 0, 120);
     if ($uid === '') return null;
@@ -221,7 +226,16 @@ function app_api_dispatch(string $subPath): never {
         migrate_all();
     }
 
-    $clean = preg_replace('#^v1/?#', '', trim($subPath, '/'));
+    // Forum tables live in the `forum` admin module; make sure they exist before the first forum call.
+    if (!table_exists('forum_threads')) {
+        try { migrate_all(); } catch (Throwable $e) { /* reported by the endpoint below if still missing */ }
+    }
+
+    // Tolerate a doubled prefix: apps that were given ".../api" as base and then append "/api/v1/..." call /api/api/v1/...
+    $clean = trim($subPath, '/');
+    while (preg_match('#^(?:api|v1)(?:/|$)#', $clean)) {
+        $clean = (string)preg_replace('#^(?:api|v1)/?#', '', $clean);
+    }
     if ($clean === '' || $clean === 'health') {
         app_api_send(200, [
             'ok' => true,
@@ -236,6 +250,11 @@ function app_api_dispatch(string $subPath): never {
 
     $in = app_api_input();
     $appToken = app_api_extract_app_token($in);
+    // Standalone-server style paths (auth.php, sync.php, forum.php ...) do not exist on the gateway. Say so clearly
+    // instead of the misleading "missing token": the caller is talking to the wrong address / the wrong dialect.
+    if ($appToken === '' && preg_match('#\.php$#i', $clean)) {
+        app_api_err(404, 'legacy_endpoint', 'هذا العنوان هو بوابة اللوحة الأم (/api/v1/...) ولا يحتوي على ملفات ' . $clean . ' الخاصة بخادم التطبيق المستقل. استخدم api_base الخاص بخادم التطبيق، أو أرسل مفتاح ربط التطبيق (X-App-Token) إلى /api/v1/.', $reqId, 0, $endpoint);
+    }
     if ($appToken === '') {
         app_api_err(401, 'missing_app_token', 'مفتاح ربط التطبيق (X-App-Token أو Bearer) مطلوب؛ اللوحة الأم وحدها تملك صلاحية التحقق.', $reqId, 0, $endpoint);
     }
@@ -351,7 +370,7 @@ function app_api_dispatch(string $subPath): never {
                 'app_id'        => $appId,
                 'session_token' => $sessPlain,
                 'expires_at'    => $now + 86400 * 30,
-                'user'          => ['id' => $uid, 'email' => $email, 'display_name' => $name !== '' ? $name : explode('@', $email)[0]],
+                'user'          => ['id' => $uid, 'email' => $email, 'display_name' => $name !== '' ? $name : explode('@', $email)[0], 'is_admin' => false, 'role' => 'user'],
                 'sync_version'  => 1,
                 'sync_data'     => new stdClass(),
             ], $reqId, $appId, $endpoint, "registered user#$uid");
@@ -397,6 +416,8 @@ function app_api_dispatch(string $subPath): never {
                     'id'           => (int)$u['id'],
                     'email'        => (string)$u['email'],
                     'display_name' => (string)($u['display_name'] ?? ''),
+                    'is_admin'     => (int)($u['is_admin'] ?? 0) === 1,
+                    'role'         => (int)($u['is_admin'] ?? 0) === 1 ? 'admin' : 'user',
                 ],
                 'sync_version'  => (int)$u['sync_version'],
                 'sync_data'     => is_array($syncObj) && $syncObj ? $syncObj : new stdClass(),
@@ -415,7 +436,7 @@ function app_api_dispatch(string $subPath): never {
             app_api_send(200, [
                 'ok'           => true,
                 'app_id'       => $appId,
-                'user'         => ['id' => (int)$sess['user_id'], 'email' => (string)$sess['email'], 'display_name' => (string)($sess['display_name'] ?? '')],
+                'user'         => ['id' => (int)$sess['user_id'], 'email' => (string)$sess['email'], 'display_name' => (string)($sess['display_name'] ?? ''), 'is_admin' => (int)($sess['is_admin'] ?? 0) === 1, 'role' => (int)($sess['is_admin'] ?? 0) === 1 ? 'admin' : 'user'],
                 'sync_version' => (int)$sess['sync_version'],
                 'last_sync'    => (int)($sess['last_sync'] ?? 0),
             ], $reqId, $appId, $endpoint, 'session valid user#' . (int)$sess['user_id']);
@@ -675,6 +696,117 @@ function app_api_dispatch(string $subPath): never {
                 app_api_send(200, ['ok' => true, 'app_id' => $appId, 'requirements' => $reqs], $reqId, $appId, $endpoint, 'control:requirements');
             }
             app_api_err(400, 'unknown_control_op', 'عملية التحكم غير معروفة: ' . $op, $reqId, $appId, $endpoint);
+        }
+
+        // ---- devmode: the app unlocks developer tools for accounts flagged "admin" in the panel -------------------
+        case 'devmode/status': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            $isAdmin = (int)($sess['is_admin'] ?? 0) === 1;
+            app_api_send(200, [
+                'ok'           => true,
+                'app_id'       => $appId,
+                'developer'    => $isAdmin,
+                'role'         => $isAdmin ? 'admin' : '',
+                'max_accounts' => 3,
+                'tests'        => [],
+                'user'         => ['id' => (int)$sess['user_id'], 'email' => (string)$sess['email']],
+            ], $reqId, $appId, $endpoint, 'devmode status');
+        }
+
+        // ---- registered devices of the signed-in user ------------------------------------------------------------
+        case 'devices': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            $list = rows(
+                'SELECT id, device_name, platform, os_version, last_sync, created FROM devices WHERE app_id=? AND user_id=? ORDER BY id DESC LIMIT 50',
+                [$appId, (int)$sess['user_id']]
+            );
+            $out = [];
+            foreach ($list as $d) {
+                $out[] = [
+                    'id'         => (int)$d['id'],
+                    'label'      => (string)($d['device_name'] ?? ''),
+                    'model'      => trim((string)($d['platform'] ?? '') . ' ' . (string)($d['os_version'] ?? '')),
+                    'last_seen'  => (int)($d['last_sync'] ?? 0),
+                    'created_at' => (int)($d['created'] ?? 0),
+                ];
+            }
+            app_api_send(200, ['ok' => true, 'app_id' => $appId, 'devices' => $out], $reqId, $appId, $endpoint, 'devices list');
+        }
+
+        case 'devices/revoke': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            $devId = (int)($in['device_id'] ?? 0);
+            $dev = $devId > 0 ? row('SELECT id FROM devices WHERE id=? AND app_id=? AND user_id=?', [$devId, $appId, (int)$sess['user_id']]) : null;
+            if (!$dev) app_api_err(404, 'device_not_found', 'الجهاز غير موجود في حسابك.', $reqId, $appId, $endpoint);
+            upd('app_sessions', ['revoked' => 1], 'app_id=? AND user_id=? AND device_id=?', [$appId, (int)$sess['user_id'], $devId]);
+            app_api_send(200, ['ok' => true, 'revoked' => true], $reqId, $appId, $endpoint, 'device revoked #' . $devId);
+        }
+
+        // ---- forum (threads/posts per app; moderated from the "forum" admin module) -------------------------------
+        case 'forum/threads': {
+            app_api_require_session($appId, $in, $reqId, $endpoint);
+            $list = rows(
+                "SELECT t.id, t.title, t.created, COALESCE(NULLIF(u.display_name,''), u.email) AS author,
+                        (SELECT COUNT(*) FROM forum_posts p WHERE p.thread_id=t.id AND p.app_id=t.app_id AND p.hidden=0) AS post_count
+                   FROM forum_threads t LEFT JOIN app_users u ON u.id=t.user_id
+                  WHERE t.app_id=? AND t.hidden=0 ORDER BY t.pinned DESC, t.id DESC LIMIT 100",
+                [$appId]
+            );
+            $out = array_map(static fn(array $t): array => [
+                'id' => (int)$t['id'], 'title' => (string)$t['title'], 'author' => app_api_public_author((string)$t['author']),
+                'created_at' => (int)$t['created'], 'post_count' => (int)$t['post_count'],
+            ], $list);
+            app_api_send(200, ['ok' => true, 'app_id' => $appId, 'threads' => $out], $reqId, $appId, $endpoint, 'forum threads');
+        }
+
+        case 'forum/posts': {
+            app_api_require_session($appId, $in, $reqId, $endpoint);
+            $tid = (int)($in['thread_id'] ?? 0);
+            if ($tid <= 0) app_api_err(422, 'thread_id_required', 'رقم الموضوع مطلوب.', $reqId, $appId, $endpoint);
+            $list = rows(
+                "SELECT p.id, p.body, p.created, COALESCE(NULLIF(u.display_name,''), u.email) AS author
+                   FROM forum_posts p LEFT JOIN app_users u ON u.id=p.user_id
+                  WHERE p.app_id=? AND p.thread_id=? AND p.hidden=0 ORDER BY p.id ASC LIMIT 500",
+                [$appId, $tid]
+            );
+            $out = array_map(static fn(array $p): array => [
+                'id' => (int)$p['id'], 'author' => app_api_public_author((string)$p['author']),
+                'body' => (string)$p['body'], 'created_at' => (int)$p['created'],
+            ], $list);
+            app_api_send(200, ['ok' => true, 'app_id' => $appId, 'posts' => $out], $reqId, $appId, $endpoint, 'forum posts');
+        }
+
+        case 'forum/new_thread': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            $title = trim((string)($in['title'] ?? ''));
+            $body  = trim((string)($in['body'] ?? ''));
+            if ($title === '' || mb_strlen($title) > 200 || $body === '' || mb_strlen($body) > 5000) {
+                app_api_err(422, 'invalid_thread', 'عنوان الموضوع (حتى 200 حرف) ونصه (حتى 5000 حرف) مطلوبان.', $reqId, $appId, $endpoint);
+            }
+            if (!rate_hit('forum:' . $appId . ':' . (int)$sess['user_id'], 10, 600)) {
+                app_api_err(429, 'rate_limited', 'مشاركات كثيرة متتالية؛ انتظر قليلاً.', $reqId, $appId, $endpoint);
+            }
+            $now = time();
+            $tid = ins('forum_threads', ['app_id' => $appId, 'user_id' => (int)$sess['user_id'], 'title' => $title, 'body' => $body, 'hidden' => 0, 'pinned' => 0, 'created' => $now]);
+            ins('forum_posts', ['app_id' => $appId, 'thread_id' => $tid, 'user_id' => (int)$sess['user_id'], 'body' => $body, 'hidden' => 0, 'created' => $now]);
+            app_api_send(201, ['ok' => true, 'thread_id' => $tid], $reqId, $appId, $endpoint, 'forum new thread #' . $tid);
+        }
+
+        case 'forum/new_post': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            $tid  = (int)($in['thread_id'] ?? 0);
+            $body = trim((string)($in['body'] ?? ''));
+            if ($tid <= 0 || $body === '' || mb_strlen($body) > 5000) {
+                app_api_err(422, 'invalid_post', 'نص الرد مطلوب (حتى 5000 حرف).', $reqId, $appId, $endpoint);
+            }
+            if (!row('SELECT id FROM forum_threads WHERE id=? AND app_id=? AND hidden=0', [$tid, $appId])) {
+                app_api_err(404, 'thread_not_found', 'الموضوع غير موجود.', $reqId, $appId, $endpoint);
+            }
+            if (!rate_hit('forum:' . $appId . ':' . (int)$sess['user_id'], 10, 600)) {
+                app_api_err(429, 'rate_limited', 'مشاركات كثيرة متتالية؛ انتظر قليلاً.', $reqId, $appId, $endpoint);
+            }
+            $pid = ins('forum_posts', ['app_id' => $appId, 'thread_id' => $tid, 'user_id' => (int)$sess['user_id'], 'body' => $body, 'hidden' => 0, 'created' => time()]);
+            app_api_send(201, ['ok' => true, 'post_id' => $pid], $reqId, $appId, $endpoint, 'forum new post #' . $pid);
         }
 
         default:

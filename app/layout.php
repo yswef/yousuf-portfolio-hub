@@ -11,6 +11,14 @@ function items(string $type, int $limit = 0): array {
 function nav_pages(): array { try { return rows('SELECT slug, title_i18n FROM pages WHERE published=1 AND in_nav=1 ORDER BY sort_order, id'); } catch (Throwable $e) { return []; } }
 function avatar_url(): string { $a = setting('avatar'); return $a ? upload_url($a) : url('assets/img/Yusef.jpg'); }
 
+/**
+ * الزر العائم (⌂ الموقع الأساسي / 🔒 لوحة التحكم الأساسية) لا يظهر افتراضياً في أي صفحة.
+ * الصفحة التي يريدها المطوّر صراحةً تنادي yd_fab_enable() قبل page_start() — هذا يطبع
+ * <meta name="yd-fab" content="on"> في <head> نفسها، ونفس العلم يتحكم بطباعة الزر في page_end().
+ */
+function yd_fab_enable(): void { $GLOBALS['__yd_fab_on'] = true; }
+function yd_fab_is_on(): bool { return !empty($GLOBALS['__yd_fab_on']); }
+
 /** $m: title, desc, type, jsonld, image */
 function page_start(array $m = []): void {
     global $REST;
@@ -35,6 +43,7 @@ function page_start(array $m = []): void {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e($title) ?></title>
 <meta name="description" content="<?= e($desc) ?>">
+<?php if (yd_fab_is_on()): ?><meta name="yd-fab" content="on"><?php endif; ?>
 <link rel="canonical" href="<?= e($path(cur_lang())) ?>">
 <?php foreach (array_keys(LANGS) as $l): ?><link rel="alternate" hreflang="<?= $l ?>" href="<?= e($path($l)) ?>">
 <?php endforeach; ?><link rel="alternate" hreflang="x-default" href="<?= e($path('ar')) ?>">
@@ -85,7 +94,7 @@ function page_end(): void {
             $isLockedContext = false;
         }
     } catch (Throwable $e) {}
-    $fab = function_exists('render_floating_return_btn') ? render_floating_return_btn($isLockedContext) : '';
+    $fab = (yd_fab_is_on() && function_exists('render_floating_return_btn')) ? render_floating_return_btn($isLockedContext) : '';
     ?>
 </main>
 <footer class="site-footer">

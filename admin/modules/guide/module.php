@@ -7,7 +7,7 @@ declare(strict_types=1);
 return [
     'title' => ['ar' => 'تعليمات الموقع', 'en' => 'Site Guide'],
     'icon' => '📖',
-    'group' => 'system',
+    'group' => 'overview',
     'order' => 100,
     'version' => 1,
     'view' => function (array $mod): void {

@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 
 return [
-    'title' => ['ar' => 'الفريق والصلاحيات', 'en' => 'Team & roles'], 'icon' => '👥', 'group' => 'system', 'order' => 4, 'version' => 1,
+    'title' => ['ar' => 'الفريق والصلاحيات', 'en' => 'Team & roles'], 'icon' => '👥', 'group' => 'overview', 'order' => 4, 'version' => 1,
 
     'widgets' => fn() => [
         ['label' => 'أعضاء الفريق', 'value' => table_exists('admins') ? (int)val('SELECT COUNT(*) FROM admins') : 0, 'link' => 'team'],

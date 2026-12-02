@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 return [
-    'title' => ['ar' => 'الأمان', 'en' => 'Security'], 'icon' => '🛡', 'group' => 'system', 'order' => 95, 'version' => 1,
+    'title' => ['ar' => 'الأمان', 'en' => 'Security'], 'icon' => '🛡', 'group' => 'health', 'order' => 95, 'version' => 1,
     'actions' => [
         'password' => function (): void {
             $a = row('SELECT * FROM admins WHERE id=?', [(int)$_SESSION['admin_id']]);
