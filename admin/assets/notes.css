@@ -1,0 +1,21 @@
+/* Standalone notes page (admin/notes.php) — notes-app-like layout with numbering buttons at the bottom. */
+.notes-app .main{max-width:980px;margin:0 auto;padding:18px 16px 104px}
+.notes-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.notes-top h1{font-size:1.15rem;margin:0;flex:1}
+.notes-top select{flex:0 1 220px}
+.note-card{background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--r);padding:14px;margin-bottom:10px;cursor:pointer;transition:border-color .15s}
+.note-card:hover,.note-card.on{border-color:var(--accent)}
+.note-card h3{margin:0 0 4px;font-size:.98rem}
+.note-card p{margin:0;color:var(--muted);font-size:.84rem;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.note-card .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:.74rem;color:var(--muted)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.thumbs img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--border-soft)}
+.thumbs label{display:grid;gap:4px;font-size:.72rem;color:var(--muted);text-align:center}
+.editor{background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--r);padding:16px;margin-bottom:14px}
+.editor textarea{min-height:220px}
+.pager{position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:6px;justify-content:center;align-items:center;flex-wrap:wrap;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(4,9,18,.92);border-top:1px solid var(--border-soft);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pager button{min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface2);color:var(--text);font:700 .85rem var(--font);cursor:pointer}
+.pager button.on{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.pager .gap{color:var(--muted);padding:0 4px}
+.notes-msg{margin:0 0 12px}
+@media (max-width:640px){.notes-top select{flex-basis:100%}}

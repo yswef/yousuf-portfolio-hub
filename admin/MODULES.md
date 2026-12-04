@@ -44,8 +44,11 @@ admin/modules/<id>/
 - إعدادات: `setting($k)` `set_setting($k,$v)` · ترجمة: `L($json)` `tr($row,'title')` `i18n_post($name)` `t($key)`
 - طلب: `P($k)` نص · `PN($k)` عدد · `PB($k)` checkbox · `flash($msg,$ok)` · `adm_back($module,$query)` · `adm_url($module,$query)` · `audit($action,$detail)`
 - واجهة: `adm_h($title)` `f_open($m,$do,$hidden,$multipart,$class)` `f_in` `f_ta` `f_chk` `f_sel` `f_i18n` `f_image` `btn_post` · حماية: `e()` للإخراج دائماً
-- ملفات: `handle_image_upload($_FILES['x'])` يعيد اسم الملف · `upload_url($name)` · `delete_upload($name)`
+- ملفات: `handle_image_upload($_FILES['x'], $maxW = 1000, $quality = 85)` يعيد اسم الملف · `upload_url($name)` · `delete_upload($name)`
 - أمان: CSRF والجلسة والتحقق بخطوتين ومحدّد المحاولات في النواة — لا تعدّلها.
+
+## وحدات مرجعية داخل اللوحة
+`sites` (رفع المواقع والصفحات + مولّد البرومتات + الفئات) · `prompts` (برومتات جاهزة + فئات المنشئ + طلبات الأعضاء) · `tools` (وحدة CRUD) · `notes` (ملاحظات لكل تطبيق + صفحة مستقلة `admin/notes.php`).
 
 ## الدمج بالذكاء الاصطناعي (الطريقة الأسهل)
 أرسل للذكاء الاصطناعي: (1) هذا الملف، (2) مجلد `admin/modules/_example/`، (3) لوحة التطبيق الآخر (ملفاتها)، ثم الطلب التالي:

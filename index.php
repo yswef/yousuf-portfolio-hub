@@ -55,12 +55,17 @@ try {
     $route = $parts[0] ?? 'home';
     $arg = $parts[1] ?? null;
 
-    $simple = ['docs', 'library', 'home', 'about', 'resume', 'projects', 'apps', 'services', 'learning', 'blog', 'contact', 'social', 'privacy'];
-    $detail = ['projects', 'apps', 'blog', 'docs'];
+    $simple = ['docs', 'library', 'tools', 'prompts', 'ready-prompts', 'home', 'about', 'resume', 'projects', 'apps', 'services', 'learning', 'blog', 'contact', 'social', 'privacy'];
+    $detail = ['projects', 'apps', 'blog', 'docs', 'ready-prompts'];
+    $routeFile = ['ready-prompts' => 'ready_prompts'];                  // route → app/pages/<file>.php when the names differ
+    $detailFile = ['ready-prompts' => 'ready_prompts_one'];
     $file = null;
     if ($known && count($parts) <= 2) {
         if ($route === 'p' && $arg !== null) $file = 'custom';
-        elseif (in_array($route, $simple, true)) { if ($arg === null) $file = $route; elseif (in_array($route, $detail, true)) $file = $route . '_one'; }
+        elseif (in_array($route, $simple, true)) {
+            if ($arg === null) $file = $routeFile[$route] ?? $route;
+            elseif (in_array($route, $detail, true)) $file = $detailFile[$route] ?? $route . '_one';
+        }
     }
     if ($file) {
         $ok = require ROOT . "/app/pages/$file.php";       // a page returns false when its record doesn't exist

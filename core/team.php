@@ -58,10 +58,10 @@ function team_role_modules(): array {
     $readOnly = ['analytics', 'health', 'guide'];
     return [
         'emperor'   => ['*all*'],
-        'manager'   => array_merge($content, $apps, $readOnly, ['team', 'sites']),
-        'developer' => array_merge($apps, ['docs', 'health', 'guide']),
-        'designer'  => ['requirements', 'docs', 'guide', 'content'],
-        'editor'    => array_merge($content, ['guide']),
+        'manager'   => array_merge($content, $apps, $readOnly, ['team', 'sites', 'prompts', 'tools', 'notes']),
+        'developer' => array_merge($apps, ['docs', 'health', 'guide', 'notes']),
+        'designer'  => ['requirements', 'docs', 'guide', 'content', 'tools'],
+        'editor'    => array_merge($content, ['guide', 'prompts', 'tools']),
         'analyst'   => array_merge($readOnly, ['boards', 'requirements', 'apps']),
     ];
 }
@@ -79,6 +79,7 @@ function team_role_blocked_actions(): array {
 function team_owner_only_actions(): array {
     return [
         'delete_board', 'create_user', 'update_user', 'toggle_user', 'delete_user', 'reset_password',
+        'rp_delete', 'req_delete', 'pc_delete', 'cat_delete',
         'install_update', 'restore_backup', 'delete_backup', 'updater_apply', 'wipe_data',
     ];
 }

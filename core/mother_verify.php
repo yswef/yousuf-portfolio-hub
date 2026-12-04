@@ -165,22 +165,30 @@ function mother_verify_floating_buttons(): array {
         $sites = (string)file_get_contents(ROOT . '/core/sites.php');
         $schema = (string)file_get_contents(ROOT . '/core/mother_schema.php');
         $checks['sites_injects_fab'] = str_contains($sites, 'site_inject_fab') && str_contains($sites, 'render_floating_return_btn');
-        $checks['sites_lock_fab_admin_only'] = str_contains($sites, 'site_lock_page') && str_contains($sites, 'render_floating_return_btn(true)');
+        $checks['sites_lock_fab_admin_only'] = str_contains($sites, 'site_lock_page') && str_contains($sites, 'site_inject_fab($html, true, $admin');
         $checks['sites_csp_allows_top_nav'] = str_contains($sites, 'allow-top-navigation-by-user-activation');
         // The labels live in the shared helper (render_floating_return_btn) since the panel injects it everywhere.
         $checks['sites_public_to_main'] = str_contains($sites, 'الموقع الأساسي') || str_contains($schema, 'الموقع الأساسي');
         $checks['sites_locked_to_admin'] = str_contains($sites, 'لوحة التحكم الأساسية') || str_contains($schema, 'لوحة التحكم الأساسية');
-        // Hosted pages get the button by default and may opt out; pages that ship their own keep it (links fixed).
+        // v2.6.0: the floating button is for control-panel sessions ONLY; hosted pages get the unified footer.
         if (function_exists('site_inject_fab')) {
             $plain = '<html><head></head><body>x</body></html>';
             $off   = '<html><head><meta name="yd-fab" content="off"></head><body>x</body></html>';
             $hard  = '<body><div id="yd-home-fab"><a href="https://old.example/panel/">p</a></div></body>';
-            $fixed = site_inject_fab($hard, false);
-            $checks['sites_fab_default_on'] = str_contains(site_inject_fab($plain, false), 'mp-fab-return');
-            $checks['sites_fab_opt_out'] = site_inject_fab($off, false) === $off;
+            $fixed = site_inject_fab($hard, true, true);
+            $checks['sites_fab_default_on'] = str_contains(site_inject_fab($plain, true, true), 'mp-fab-return');
+            $checks['sites_fab_hidden_for_visitors'] = site_inject_fab($plain, true, false) === $plain && !str_contains(site_inject_fab($hard, true, false), 'yd-home-fab');
+            $checks['sites_fab_opt_out'] = site_inject_fab($off, true, true) === $off;
             $checks['sites_fixes_hardcoded_fab_links'] = str_contains($fixed, url('admin/')) && !str_contains($fixed, 'old.example') && !str_contains($fixed, 'mp-fab-return');
         } else {
             $checks['sites_fab_default_on'] = false;
+        }
+        if (function_exists('site_inject_footer')) {
+            $demo = ['slug' => 'demo', 'title' => 'Demo'];
+            $checks['sites_footer_appended'] = str_contains(site_inject_footer('<html><body>x</body></html>', $demo), 'yd-footer');
+            $marked = site_inject_footer('<html><body><footer data-yd-footer>old</footer></body></html>', $demo);
+            $checks['sites_footer_replaces_marker'] = str_contains($marked, 'الموقع الأساسي') && !str_contains($marked, '>old<');
+            $checks['sites_footer_keeps_own'] = site_inject_footer('<html><body><footer>mine</footer></body></html>', $demo) === '<html><body><footer>mine</footer></body></html>';
         }
     } catch (Throwable $e) { $checks['sites_injects_fab'] = false; }
     try {
