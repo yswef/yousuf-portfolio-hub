@@ -177,7 +177,31 @@ function mother_panel_schema(array $T): array {
             updated INT
         )" . $T['tail'],
         "CREATE INDEX idx_req_app_status ON app_requirements (app_id, status, priority)",
+
+        // One-time pairing codes: an app/child panel exchanges a short code for its X-App-Token
+        // (no manual copy-paste of long tokens, and no "shown once" dead end).
+        "CREATE TABLE IF NOT EXISTS app_pairings (
+            id {$T['id']},
+            app_id INT NOT NULL,
+            code_hash VARCHAR(64) UNIQUE,
+            hint VARCHAR(20) NULL,
+            expires INT,
+            used INT DEFAULT 0,
+            used_at INT NULL,
+            created INT
+        )" . $T['tail'],
+        "CREATE INDEX idx_pair_app ON app_pairings (app_id, used)",
     ];
+}
+
+/** Idempotent creation of the pairing table (runs on every migration; safe on MySQL + SQLite). */
+function mother_ensure_pairing_table(): void {
+    if (!function_exists('schema_types')) return;
+    try {
+        $T = schema_types();
+        db()->exec("CREATE TABLE IF NOT EXISTS app_pairings (id {$T['id']}, app_id INT NOT NULL, code_hash VARCHAR(64) UNIQUE, hint VARCHAR(20) NULL, expires INT, used INT DEFAULT 0, used_at INT NULL, created INT)" . $T['tail']);
+    } catch (Throwable $e) {}
+    try { db()->exec('CREATE INDEX idx_pair_app ON app_pairings (app_id, used)'); } catch (Throwable $e) {}
 }
 
 /** Compare two semantic-like version strings safely (strips leading 'v'). */
@@ -213,6 +237,18 @@ function mother_ensure_boards_columns(): void {
         'panel_tabs_json'    => 'TEXT NULL',
         'api_token_hash'     => 'VARCHAR(64) NULL',
         'api_token_hint'     => 'VARCHAR(40) NULL',
+        // Token sync: the previous token stays valid for a short grace window so a running app can
+        // pull the new one through /api/v1/token/refresh instead of breaking.
+        'api_token_prev_hash'    => 'VARCHAR(64) NULL',
+        'api_token_prev_expires' => 'INT NULL',
+        'api_token_rotated_at'   => 'INT NULL',
+        // Public app link (apps.id — NOT the API scope key, which is boards.id) so /dl/… and GitHub sync
+        // update the right board without guessing by name.
+        'public_app_id'      => 'INT NULL',
+        // Auto-detected panel files (no manual entry): install plan + file inventory + detection time.
+        'panel_plan'         => 'TEXT NULL',
+        'panel_files_json'   => 'TEXT NULL',
+        'panel_detected_at'  => 'INT NULL',
     ];
     foreach ($cols as $col => $def) {
         try {
@@ -225,13 +261,77 @@ function mother_ensure_boards_columns(): void {
     try { db()->exec('CREATE INDEX IF NOT EXISTS idx_boards_token ON boards (api_token_hash)'); } catch (Throwable $e) {}
 }
 
-/** Generate a fresh API token for a board; stores ONLY its SHA-256 hash + masked hint in Mother Panel DB. */
-function board_issue_api_token(int $boardId): string {
+/**
+ * Generate a fresh API token for a board; stores ONLY its SHA-256 hash + masked hint in Mother Panel DB.
+ * The previous token is kept usable for $graceSeconds (default 15 min) so the app can synchronise the
+ * new token through POST /api/v1/token/refresh without any manual step.
+ */
+function board_issue_api_token(int $boardId, int $graceSeconds = 900): string {
     $plain = 'mp_app_' . $boardId . '_' . bin2hex(random_bytes(20));
     $hash = hash('sha256', $plain);
     $hint = substr($plain, 0, 11) . '••••' . substr($plain, -4);
-    upd('boards', ['api_token_hash' => $hash, 'api_token_hint' => $hint, 'updated' => time()], 'id=?', [$boardId]);
+    $d = ['api_token_hash' => $hash, 'api_token_hint' => $hint, 'api_token_rotated_at' => time(), 'updated' => time()];
+    $old = null;
+    try { $old = row('SELECT api_token_hash FROM boards WHERE id=?', [$boardId]); } catch (Throwable $e) {}
+    if ($old && !empty($old['api_token_hash']) && $graceSeconds > 0) {
+        $d['api_token_prev_hash'] = (string)$old['api_token_hash'];
+        $d['api_token_prev_expires'] = time() + $graceSeconds;
+    } else {
+        $d['api_token_prev_hash'] = null;
+        $d['api_token_prev_expires'] = null;
+    }
+    upd('boards', $d, 'id=?', [$boardId]);
     return $plain;
+}
+
+/** Normalise a pairing code (upper-case, alphanumerics only). */
+function board_pairing_norm(string $code): string {
+    return (string)preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($code)));
+}
+
+/**
+ * Create a one-time pairing code for a board (valid $ttl seconds, single use).
+ * Returns ['code' => 'ABCD-EFGH', 'expires' => ts, 'hint' => 'ABCD-••••'].
+ */
+function board_pairing_create(int $boardId, int $ttl = 900): array {
+    mother_ensure_pairing_table();
+    $alpha = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    $raw = '';
+    $bytes = random_bytes(8);
+    for ($i = 0; $i < 8; $i++) $raw .= $alpha[ord($bytes[$i]) % strlen($alpha)];
+    $code = substr($raw, 0, 4) . '-' . substr($raw, 4);
+    $now = time();
+    try { q('UPDATE app_pairings SET used=1, used_at=? WHERE app_id=? AND used=0', [$now, $boardId]); } catch (Throwable $e) {}
+    ins('app_pairings', [
+        'app_id'    => $boardId,
+        'code_hash' => hash('sha256', $raw),
+        'hint'      => substr($raw, 0, 4) . '-••••',
+        'expires'   => $now + max(60, $ttl),
+        'used'      => 0,
+        'created'   => $now,
+    ]);
+    return ['code' => $code, 'expires' => $now + max(60, $ttl), 'hint' => substr($raw, 0, 4) . '-••••'];
+}
+
+/** Consume a pairing code once; returns the board id it belongs to, or null when invalid/expired/used. */
+function board_pairing_consume(string $code): ?int {
+    $raw = board_pairing_norm($code);
+    if (strlen($raw) !== 8) return null;
+    mother_ensure_pairing_table();
+    try {
+        $p = row('SELECT id, app_id FROM app_pairings WHERE code_hash=? AND used=0 AND expires>?', [hash('sha256', $raw), time()]);
+    } catch (Throwable $e) { return null; }
+    if (!$p) return null;
+    upd('app_pairings', ['used' => 1, 'used_at' => time()], 'id=?', [$p['id']]);
+    return (int)$p['app_id'];
+}
+
+/** Last unused pairing code of a board (for display in the panel), or null. */
+function board_pairing_pending(int $boardId): ?array {
+    mother_ensure_pairing_table();
+    try {
+        return row('SELECT id, hint, expires, created FROM app_pairings WHERE app_id=? AND used=0 AND expires>? ORDER BY id DESC LIMIT 1', [$boardId, time()]);
+    } catch (Throwable $e) { return null; }
 }
 
 /** Log every Mother Panel API / sync event with a unique req_id into BOTH audit_log and sync_log. */

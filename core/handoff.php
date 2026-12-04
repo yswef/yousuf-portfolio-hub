@@ -6,22 +6,41 @@ declare(strict_types=1);
  * has been read, its requirements/settings registered, and verification logged.
  */
 
-/** Extract MOTHER_PANEL_HANDOFF.md (and optional map.json / model_data.json) from a panel zip archive. */
+/**
+ * Extract the delivery files of a panel zip: MOTHER_PANEL_HANDOFF.md, the install map, the model data,
+ * the install plan, and a full file inventory — so the panel never asks the user to paste them by hand.
+ * Every known file name is recognised; the shallowest match wins.
+ */
 function handoff_extract_from_zip(string $zipPath): array {
-    $out = ['handoff_md' => '', 'panel_map' => '', 'model_data' => ''];
+    $out = ['handoff_md' => '', 'panel_map' => '', 'model_data' => '', 'plan' => '', 'files' => [], 'sources' => []];
     if (!is_file($zipPath) || !class_exists('ZipArchive')) return $out;
     $z = new ZipArchive();
     if ($z->open($zipPath) !== true) return $out;
+    $groups = [
+        'handoff_md' => ['mother_panel_handoff.md', 'handoff.md'],
+        'panel_map'  => ['mother_panel_map.json', 'map.json', 'panel_map.json', 'mother-panel.json', 'mother_panel.json'],
+        'model_data' => ['model_data.json', 'app_data.json', 'app_metadata.json', 'panel_data.json'],
+        'plan'       => ['plan.json', 'install_plan.json', 'mother_panel_plan.json', 'plan.md'],
+    ];
+    $best = [];
     for ($i = 0; $i < $z->numFiles; $i++) {
         $st = $z->statIndex($i);
-        if (!$st || (int)$st['size'] > 2 * 1048576) continue;
-        $base = strtolower(basename(str_replace('\\', '/', (string)$st['name'])));
-        if ($base === 'mother_panel_handoff.md') {
-            $out['handoff_md'] = trim((string)$z->getFromIndex($i));
-        } elseif ($base === 'map.json' && $out['panel_map'] === '') {
-            $out['panel_map'] = trim((string)$z->getFromIndex($i));
-        } elseif (($base === 'model_data.json' || $base === 'app_data.json') && $out['model_data'] === '') {
-            $out['model_data'] = trim((string)$z->getFromIndex($i));
+        if (!$st) continue;
+        $name = str_replace('\\', '/', (string)$st['name']);
+        if ($name === '' || str_ends_with($name, '/')) continue;
+        $size = (int)$st['size'];
+        if (count($out['files']) < 5000) $out['files'][] = ['path' => $name, 'size' => $size];
+        if ($size > 2 * 1048576) continue;
+        $base = strtolower(basename($name));
+        $depth = substr_count(trim($name, '/'), '/');
+        foreach ($groups as $key => $names) {
+            if (!in_array($base, $names, true)) continue;
+            if (!isset($best[$key]) || $depth < $best[$key]) {
+                $best[$key] = $depth;
+                $out[$key] = trim((string)$z->getFromIndex($i));
+                $out['sources'][$key] = $name;
+            }
+            break;
         }
     }
     $z->close();

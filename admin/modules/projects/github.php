@@ -7,13 +7,13 @@ function gh_get(string $path, bool $raw = false): array {
     if ($tok = gh_token()) $h[] = 'Authorization: Bearer ' . $tok;
     $ch = curl_init(rtrim((string)cfg('github_api', 'https://api.github.com'), '/') . $path);
     $remaining = null;
-    curl_setopt_array($ch, [
+    curl_setopt_array($ch, curl_hard_opts([
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $h, CURLOPT_TIMEOUT => 20, CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_HEADERFUNCTION => function ($c, $line) use (&$remaining) {
             if (stripos($line, 'x-ratelimit-remaining:') === 0) $remaining = (int)trim(substr($line, 22));
             return strlen($line);
         },
-    ]);
+    ]));
     $body = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
@@ -280,9 +280,12 @@ function sync_release_or_app(int $pid, array $p, array $repo, string $user, ?arr
     }
     q('DELETE FROM app_files WHERE app_id=? AND gh_asset_id IS NOT NULL AND gh_asset_id NOT IN (' . implode(',', $keep) . ')', [$aid]);
 
-    // Auto-sync linked Board (لوحة الإدارة) if one matches this repo's GitHub URL or name
+    // Auto-sync linked Board (لوحة الإدارة): the explicitly linked one first (public_app_id = apps.id),
+    // then a board whose GitHub URL matches, and finally the old name match (which also links them).
     if (table_exists('boards')) {
-        $b = row('SELECT id, downloads_count, app_version FROM boards WHERE LOWER(name)=LOWER(?) OR LOWER(github_url)=LOWER(?)', [$p['name'], (string)$repo['html_url']]);
+        $b = row('SELECT id, downloads_count, app_version, public_app_id FROM boards WHERE public_app_id=?', [$aid]);
+        if (!$b) $b = row('SELECT id, downloads_count, app_version, public_app_id FROM boards WHERE public_app_id IS NULL AND LOWER(github_url)=LOWER(?)', [(string)$repo['html_url']]);
+        if (!$b) $b = row('SELECT id, downloads_count, app_version, public_app_id FROM boards WHERE public_app_id IS NULL AND LOWER(name)=LOWER(?)', [$p['name']]);
         if ($b) {
             $ghDlSum = (int)array_sum(array_map(fn($x) => (int)($x['download_count'] ?? 0), $assets));
             $siteDlSum = table_exists('downloads') ? (int)val('SELECT COUNT(*) FROM downloads WHERE app_id=?', [$aid]) : 0;
@@ -292,6 +295,7 @@ function sync_release_or_app(int $pid, array $p, array $repo, string $user, ?arr
                 'downloads_count' => max((int)$b['downloads_count'], $ghDlSum + $siteDlSum),
                 'updated' => time(),
             ];
+            if (empty($b['public_app_id'])) $bdUpd['public_app_id'] = $aid;     // remember the link for next time
             if ($version !== '') $bdUpd['app_version'] = $version;
             upd('boards', $bdUpd, 'id=?', [$b['id']]);
         }

@@ -1,7 +1,0 @@
-# أسرار وبيانات تشغيلية لا تُرفع إلى Git
-config.php
-data/backups/
-data/php-error.log
-data/*.sqlite
-data/update/*
-!data/update/.htaccess

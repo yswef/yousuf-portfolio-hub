@@ -12,9 +12,19 @@
     });
   });
 
-  // mobile sidebar
+  // mobile sidebar: toggle, plus close on Escape / outside click so it never covers the page on phones
   var side = document.querySelector('[data-side]'), tg = document.querySelector('[data-side-toggle]');
-  if (side && tg) tg.addEventListener('click', function () { side.classList.toggle('open'); });
+  if (side && tg) {
+    var sync = function () { tg.setAttribute('aria-expanded', side.classList.contains('open') ? 'true' : 'false'); };
+    tg.addEventListener('click', function () { side.classList.toggle('open'); sync(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && side.classList.contains('open')) { side.classList.remove('open'); sync(); } });
+    document.addEventListener('click', function (e) {
+      if (!side.classList.contains('open')) return;
+      if (side.contains(e.target) || tg.contains(e.target)) return;
+      side.classList.remove('open'); sync();
+    });
+    sync();
+  }
 
   // confirm before destructive forms
   $$('form[data-confirm]').forEach(function (f) { f.addEventListener('submit', function (e) { if (!window.confirm(f.getAttribute('data-confirm'))) e.preventDefault(); }); });

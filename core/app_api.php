@@ -16,12 +16,18 @@ function app_api_send(int $httpCode, array $payload, string $reqId, int $appId, 
         header('Cache-Control: no-store, no-cache, must-revalidate');
         header('X-Content-Type-Options: nosniff');
         header('X-Request-Id: ' . $reqId);
-        header('Access-Control-Allow-Origin: *');
+        // CORS is an allow-list, never "*": the panel's own origin + the app's registered URLs + the
+        // api_allowed_origins setting. Server-to-server clients (desktop/mobile apps) are not affected.
+        $cors = (string)($GLOBALS['__app_api_cors'] ?? '');
+        if ($cors !== '') { header('Access-Control-Allow-Origin: ' . $cors); header('Vary: Origin'); }
         header('Access-Control-Allow-Headers: Content-Type, Authorization, X-App-Token, X-Session-Token');
         header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+        // Token sync: the caller is still using the previous (grace-period) token — it must refresh.
+        if (!empty($GLOBALS['__app_api_token_stale'])) header('X-Token-Stale: 1');
     }
     $ok = !empty($payload['ok']);
     $payload = ['ok' => $ok, 'req_id' => $reqId, 'ts' => time()] + $payload;
+    if (!empty($GLOBALS['__app_api_token_stale'])) $payload['token_stale'] = true;
     if (is_file(ROOT . '/config.php')) {
         try { mother_log_call($reqId, $appId, $endpoint, $ok, $logNote !== '' ? $logNote : "HTTP $httpCode"); } catch (Throwable $e) {}
     }
@@ -69,6 +75,71 @@ function app_api_extract_session_token(array $in): string {
     $h = app_api_header('X-Session-Token');
     if ($h !== '') return $h;
     return trim((string)($in['session_token'] ?? ''));
+}
+
+/** CORS allow-list: the panel's own origin + the app's registered URLs + the api_allowed_origins setting. */
+function app_api_cors_origin(array $board = []): string {
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin === '' || strtolower($origin) === 'null') return '';
+    $norm = static fn(string $u): string => strtolower(rtrim(trim($u), '/'));
+    $allowed = [$norm(site_origin()) => 1];
+    foreach (['github_url', 'docs_site_url', 'panel_url', 'homepage'] as $k) {
+        $u = trim((string)($board[$k] ?? ''));
+        if ($u === '') continue;
+        $p = parse_url($u);
+        if (!empty($p['scheme']) && !empty($p['host'])) {
+            $allowed[$norm($p['scheme'] . '://' . $p['host'] . (!empty($p['port']) ? ':' . $p['port'] : ''))] = 1;
+        }
+    }
+    foreach (preg_split('/[\s,]+/', (string)setting('api_allowed_origins', '')) ?: [] as $o) {
+        if (trim($o) !== '') $allowed[$norm($o)] = 1;
+    }
+    return isset($allowed[$norm($origin)]) ? $origin : '';
+}
+
+/** Admin-only guard: a valid session of an account flagged is_admin=1 in the Mother Panel. */
+function app_api_require_admin(int $appId, array $in, string $reqId, string $endpoint): array {
+    $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+    if (!(int)($sess['is_admin'] ?? 0)) {
+        app_api_err(403, 'not_app_admin', 'هذه العملية متاحة لحسابات الأدمن داخل التطبيق فقط (is_admin=1 يُضبط من اللوحة الأم).', $reqId, $appId, $endpoint);
+    }
+    return $sess;
+}
+
+/** Live app rights — re-read on every call so panel changes reach the app without a re-login. */
+function app_api_rights(array $board, array $sess): array {
+    $appId = (int)$board['id'];
+    $isAdmin = (int)($sess['is_admin'] ?? 0) === 1;
+    return [
+        'is_admin'          => $isAdmin,
+        'role'              => $isAdmin ? 'admin' : 'user',
+        'account_status'    => (string)($sess['user_status'] ?? 'active'),
+        'online_required'   => (bool)($board['online_required'] ?? 1),
+        'sync_enabled'      => (bool)($board['sync_enabled'] ?? 1),
+        'uses_github'       => (bool)($board['uses_github'] ?? 0),
+        'min_version'       => (string)($board['min_app_version'] ?? ''),
+        'app_status'        => (string)($board['status'] ?? ''),
+        'registration_open' => app_api_registration_open($appId),
+        'server_time'       => time(),
+    ];
+}
+
+/** Self-registration switch per app (app_settings_kv key registration_open; open by default). */
+function app_api_registration_open(int $appId): bool {
+    try {
+        $v = row('SELECT cfg_val FROM app_settings_kv WHERE app_id=? AND cfg_key=?', [$appId, 'registration_open']);
+    } catch (Throwable $e) { return true; }
+    if (!$v) return true;
+    return !in_array(strtolower(trim((string)$v['cfg_val'])), ['0', 'false', 'no', 'off', 'closed'], true);
+}
+
+/** Never hand a full e-mail address to an unauthenticated caller. */
+function app_api_mask_email(string $m): string {
+    $m = trim($m);
+    if ($m === '') return '';
+    if (!str_contains($m, '@')) return '••••';
+    [$local, $dom] = explode('@', $m, 2);
+    return mb_substr($local, 0, 1) . '••••@' . $dom;
 }
 
 /** Build smart update check payload (full APK + startup data-only sub-updates + permissions re-prompt flag). */
@@ -214,6 +285,9 @@ function app_api_dispatch(string $subPath): never {
     });
 
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
+        // A preflight carries no token, so the app cannot be identified yet: the preflight itself exposes
+        // no data, while the real response is still filtered by the per-app origin allow-list.
+        $GLOBALS['__app_api_cors'] = '*';
         app_api_send(200, ['ok' => true, 'preflight' => true], $reqId, 0, $endpoint, 'CORS preflight');
     }
 
@@ -249,6 +323,32 @@ function app_api_dispatch(string $subPath): never {
     }
 
     $in = app_api_input();
+
+    // ---- token sync: one-time pairing code → app token (no manual copy-paste of long tokens) ----
+    if ($clean === 'link') {
+        $GLOBALS['__app_api_cors'] = app_api_cors_origin();   // no board yet: the panel's own origin + api_allowed_origins
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') app_api_err(405, 'method_not_allowed', 'POST فقط.', $reqId, 0, $endpoint);
+        if (!rate_hit('api_link:' . hmac(client_ip()), 10, 600)) {
+            app_api_err(429, 'rate_limited', 'محاولات ربط كثيرة؛ انتظر قليلاً ثم ولّد رمزاً جديداً من اللوحة الأم.', $reqId, 0, $endpoint);
+        }
+        $boardId = function_exists('board_pairing_consume') ? board_pairing_consume((string)($in['code'] ?? '')) : null;
+        if (!$boardId) app_api_err(404, 'invalid_pairing_code', 'رمز الربط غير صالح أو مستخدم أو منتهي الصلاحية — ولّد رمزاً جديداً من اللوحة الأم.', $reqId, 0, $endpoint);
+        $lb = row('SELECT * FROM boards WHERE id=?', [$boardId]);
+        if (!$lb || ($lb['status'] ?? '') === 'archived') app_api_err(403, 'app_archived', 'هذا التطبيق غير متاح للربط.', $reqId, $boardId, $endpoint);
+        $plain = board_issue_api_token($boardId, 900);
+        app_api_send(200, [
+            'ok'          => true,
+            'app_token'   => $plain,
+            'app_id'      => $boardId,
+            'app_slug'    => (string)$lb['slug'],
+            'app_name'    => (string)$lb['name'],
+            'api_base'    => site_origin() . '/api/v1/',
+            'token_hint'  => (string)val('SELECT api_token_hint FROM boards WHERE id=?', [$boardId]),
+            'grace'       => 900,
+            'note'        => 'احفظ التوكن بأمان. التوكن السابق (إن وُجد) يبقى صالحاً 15 دقيقة فقط ليسمح للتطبيقات العاملة بتحديث التوكن عبر token/refresh.',
+        ], $reqId, $boardId, $endpoint, 'link paired');
+    }
+
     $appToken = app_api_extract_app_token($in);
     // Standalone-server style paths (auth.php, sync.php, forum.php ...) do not exist on the gateway. Say so clearly
     // instead of the misleading "missing token": the caller is talking to the wrong address / the wrong dialect.
@@ -262,11 +362,18 @@ function app_api_dispatch(string $subPath): never {
     $tokHash = hash('sha256', $appToken);
     $board = row('SELECT * FROM boards WHERE api_token_hash=?', [$tokHash]);
     if (!$board) {
+        // Grace window after a rotation: the previous token still works, but every response is flagged
+        // (X-Token-Stale + token_stale) so the app can pull the new token through token/refresh.
+        try { $board = row('SELECT * FROM boards WHERE api_token_prev_hash=? AND api_token_prev_expires>?', [$tokHash, time()]); } catch (Throwable $e) { $board = null; }
+        if ($board) $GLOBALS['__app_api_token_stale'] = true;
+    }
+    if (!$board) {
         app_api_err(401, 'invalid_app_token', 'مفتاح ربط التطبيق غير صالح أو تم إبطاله من اللوحة الأم.', $reqId, 0, $endpoint);
     }
 
     $appId = (int)$board['id'];
     $currentAppId = $appId;
+    $GLOBALS['__app_api_cors'] = app_api_cors_origin($board);
 
     // Enforce strict app_id / app_slug match if client passed an explicit scope assertion
     if (isset($in['app_id']) && (string)$in['app_id'] !== '' && (int)$in['app_id'] !== $appId) {
@@ -323,6 +430,9 @@ function app_api_dispatch(string $subPath): never {
         }
 
         case 'auth/register': {
+            if (!app_api_registration_open($appId)) {
+                app_api_err(403, 'registration_closed', 'التسجيل الذاتي مغلق لهذا التطبيق من اللوحة الأم.', $reqId, $appId, $endpoint);
+            }
             $email = strtolower(trim((string)($in['email'] ?? '')));
             $pass  = (string)($in['password'] ?? '');
             $name  = mb_substr(trim((string)($in['display_name'] ?? '')), 0, 150);
@@ -373,6 +483,7 @@ function app_api_dispatch(string $subPath): never {
                 'user'          => ['id' => $uid, 'email' => $email, 'display_name' => $name !== '' ? $name : explode('@', $email)[0], 'is_admin' => false, 'role' => 'user'],
                 'sync_version'  => 1,
                 'sync_data'     => new stdClass(),
+                'rights'        => app_api_rights($board, ['is_admin' => 0, 'user_status' => 'active']),
             ], $reqId, $appId, $endpoint, "registered user#$uid");
         }
 
@@ -421,6 +532,7 @@ function app_api_dispatch(string $subPath): never {
                 ],
                 'sync_version'  => (int)$u['sync_version'],
                 'sync_data'     => is_array($syncObj) && $syncObj ? $syncObj : new stdClass(),
+                'rights'        => app_api_rights($board, ['is_admin' => (int)($u['is_admin'] ?? 0), 'user_status' => (string)($u['status'] ?? 'active')]),
                 'settings'      => app_api_settings_map($appId),
                 'updates'       => app_api_compute_updates(
                     $board,
@@ -439,7 +551,50 @@ function app_api_dispatch(string $subPath): never {
                 'user'         => ['id' => (int)$sess['user_id'], 'email' => (string)$sess['email'], 'display_name' => (string)($sess['display_name'] ?? ''), 'is_admin' => (int)($sess['is_admin'] ?? 0) === 1, 'role' => (int)($sess['is_admin'] ?? 0) === 1 ? 'admin' : 'user'],
                 'sync_version' => (int)$sess['sync_version'],
                 'last_sync'    => (int)($sess['last_sync'] ?? 0),
+                // Live rights + settings + updates: a change made in the Mother Panel reaches the app on its
+                // next session check, with no re-login and no token copy.
+                'rights'       => app_api_rights($board, $sess),
+                'settings'     => app_api_settings_map($appId),
+                'updates'      => app_api_compute_updates(
+                    $board,
+                    trim((string)($in['app_version'] ?? $in['version'] ?? '')),
+                    (int)($in['version_code'] ?? 0),
+                    (int)($in['sub_version'] ?? 0)
+                ),
             ], $reqId, $appId, $endpoint, 'session valid user#' . (int)$sess['user_id']);
+        }
+
+        // ---- rights: what this account may do right now (polled by the app on every launch) ----
+        case 'rights': {
+            $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+            app_api_send(200, [
+                'ok'       => true,
+                'app_id'   => $appId,
+                'user'     => ['id' => (int)$sess['user_id'], 'email' => (string)$sess['email'], 'display_name' => (string)($sess['display_name'] ?? ''), 'is_admin' => (int)($sess['is_admin'] ?? 0) === 1, 'role' => (int)($sess['is_admin'] ?? 0) === 1 ? 'admin' : 'user'],
+                'rights'   => app_api_rights($board, $sess),
+                'settings' => app_api_settings_map($appId),
+                'updates'  => app_api_compute_updates(
+                    $board,
+                    trim((string)($in['app_version'] ?? $in['version'] ?? '')),
+                    (int)($in['version_code'] ?? 0),
+                    (int)($in['sub_version'] ?? 0)
+                ),
+            ], $reqId, $appId, $endpoint, 'rights user#' . (int)$sess['user_id']);
+        }
+
+        // ---- token sync: rotate the app token (works with the current token or with the previous one during its grace window) ----
+        case 'token/refresh': {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') app_api_err(405, 'method_not_allowed', 'POST فقط.', $reqId, $appId, $endpoint);
+            $plain = board_issue_api_token($appId, 900);
+            $GLOBALS['__app_api_token_stale'] = false;
+            app_api_send(200, [
+                'ok'         => true,
+                'app_token'  => $plain,
+                'app_id'     => $appId,
+                'token_hint' => (string)val('SELECT api_token_hint FROM boards WHERE id=?', [$appId]),
+                'rotated_at' => time(),
+                'grace'      => 900,
+            ], $reqId, $appId, $endpoint, 'token refreshed');
         }
 
         case 'auth/logout': {
@@ -556,8 +711,12 @@ function app_api_dispatch(string $subPath): never {
 
         case 'licenses/verify':
         case 'licenses/activate': {
-            $code = trim((string)($in['code'] ?? $in['license_key'] ?? ''));
+            $code = mb_substr(trim((string)($in['code'] ?? $in['license_key'] ?? '')), 0, 100);
             if ($code === '') app_api_err(422, 'missing_license_code', 'رمز الترخيص مطلوب.', $reqId, $appId, $endpoint);
+            // licence codes are a small secret: cap guessing attempts per IP so they cannot be brute-forced
+            if (!rate_hit('api_lic:' . $appId . ':' . hmac(client_ip()), 60, 300)) {
+                app_api_err(429, 'rate_limited', 'محاولات تحقق كثيرة؛ يرجى الانتظار قليلاً.', $reqId, $appId, $endpoint);
+            }
             $lic = row('SELECT * FROM board_licenses WHERE board_id=? AND code=?', [$appId, $code]);
             if (!$lic) app_api_err(404, 'license_not_found', 'الترخيص غير صالح لهذا التطبيق.', $reqId, $appId, $endpoint);
             if (($lic['status'] ?? '') === 'revoked') app_api_err(403, 'license_revoked', 'تم إبطال هذا الترخيص من اللوحة الأم.', $reqId, $appId, $endpoint);
@@ -570,31 +729,51 @@ function app_api_dispatch(string $subPath): never {
                 $lic['status'] = 'active';
                 $lic['email'] = $holderEmail;
             }
+            // The holder's e-mail is personal data: only the signed-in holder sees it in full, everyone else
+            // (including an app that only has the license code) gets a masked address.
+            $holder = trim((string)($lic['email'] ?? ''));
+            $full = false;
+            if (app_api_extract_session_token($in) !== '') {
+                $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
+                $full = $holder !== '' && mb_strtolower(trim((string)($sess['email'] ?? ''))) === mb_strtolower($holder);
+            }
+            $shown = $full ? $holder : app_api_mask_email($holder);
             app_api_send(200, [
                 'ok'      => true,
                 'app_id'  => $appId,
                 'license' => [
-                    'code'    => (string)$lic['code'],
-                    'plan'    => (string)($lic['plan'] ?? ''),
-                    'status'  => (string)$lic['status'],
-                    'holder'  => (string)($lic['email'] ?? ''),
-                    'email'   => (string)($lic['email'] ?? ''),
-                    'expires' => $lic['expires'] ? (int)$lic['expires'] : null,
+                    'code'          => (string)$lic['code'],
+                    'plan'          => (string)($lic['plan'] ?? ''),
+                    'status'        => (string)$lic['status'],
+                    'holder'        => $shown,
+                    'email'         => $shown,
+                    'holder_masked' => !$full,
+                    'expires'       => $lic['expires'] ? (int)$lic['expires'] : null,
                 ],
             ], $reqId, $appId, $endpoint, 'license ' . $lic['status']);
         }
 
         case 'telemetry': {
             $event = trim((string)($in['event'] ?? 'ping'));
+            if (!rate_hit('api_tel:' . $appId . ':' . hmac(client_ip()), 120, 300)) {
+                app_api_err(429, 'rate_limited', 'أحداث كثيرة متتالية؛ يرجى الانتظار قليلاً.', $reqId, $appId, $endpoint);
+            }
             if ($event === 'download') {
-                upd('boards', ['downloads_count' => (int)$board['downloads_count'] + 1, 'updated' => time()], 'id=?', [$appId]);
+                if (rate_hit('api_tel_dl:' . $appId . ':' . hmac(client_ip()), 30, 3600)) {
+                    upd('boards', ['downloads_count' => (int)$board['downloads_count'] + 1, 'updated' => time()], 'id=?', [$appId]);
+                }
             } elseif ($event === 'review') {
+                // Reviews are public content: they require a signed-in account, and the e-mail is taken from the
+                // session (the display name may be supplied by the app; the panel admin always sees the account).
+                $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
                 $body = trim((string)($in['body'] ?? ''));
                 if ($body !== '') {
+                    $author = trim((string)($in['author'] ?? ''));
+                    if ($author === '') $author = (string)($sess['display_name'] ?? '') !== '' ? (string)$sess['display_name'] : explode('@', (string)$sess['email'])[0];
                     ins('board_comments', [
                         'board_id' => $appId,
-                        'author'   => mb_substr(trim((string)($in['author'] ?? 'مستخدم التطبيق')), 0, 150),
-                        'email'    => mb_substr(trim((string)($in['email'] ?? '')), 0, 190),
+                        'author'   => mb_substr($author, 0, 150),
+                        'email'    => mb_substr((string)$sess['email'], 0, 190),
                         'rating'   => max(1, min(5, (int)($in['rating'] ?? 5))),
                         'body'     => mb_substr($body, 0, 2000),
                         'approved' => 0,
@@ -610,8 +789,19 @@ function app_api_dispatch(string $subPath): never {
         }
 
         case 'control': {
-            // Real management API for the app's panel (scoped strictly to $appId)
+            // Real management API for the app's panel (scoped strictly to $appId).
+            // Authorisation: every operation needs a signed-in app user; everything that reads or changes
+            // other users, devices, releases, settings, requirements or the GitHub token needs an
+            // app-admin account (is_admin=1, granted only from the Mother Panel).
             $op = strtolower(trim((string)($in['op'] ?? 'overview')));
+            $sessionOps = ['overview'];
+            $adminOps = ['users', 'user_status', 'user_admin', 'devices', 'releases', 'save_settings', 'requirements', 'github_token', 'token_status'];
+            if (!in_array($op, $sessionOps, true) && !in_array($op, $adminOps, true)) {
+                app_api_err(400, 'unknown_control_op', 'عملية التحكم غير معروفة: ' . $op, $reqId, $appId, $endpoint);
+            }
+            $sess = in_array($op, $adminOps, true)
+                ? app_api_require_admin($appId, $in, $reqId, $endpoint)
+                : app_api_require_session($appId, $in, $reqId, $endpoint);
             if ($op === 'overview') {
                 app_api_send(200, [
                     'ok'     => true,
@@ -645,19 +835,19 @@ function app_api_dispatch(string $subPath): never {
                 // Bind/unbind an app account to the panel-admin role (GitHub token access follows this flag).
                 $uid = (int)($in['user_id'] ?? 0);
                 $flag = (int)($in['is_admin'] ?? 0) ? 1 : 0;
-                $target = row('SELECT id, email FROM app_users WHERE id=? AND app_id=?', [$uid, $appId]);
+                $target = row('SELECT id, email, is_admin FROM app_users WHERE id=? AND app_id=?', [$uid, $appId]);
                 if (!$target) app_api_err(404, 'user_not_found', 'المستخدم غير موجود في هذا التطبيق.', $reqId, $appId, $endpoint);
+                if (!$flag && (int)$target['is_admin'] === 1 && (int)val('SELECT COUNT(*) FROM app_users WHERE app_id=? AND is_admin=1', [$appId]) <= 1) {
+                    app_api_err(409, 'last_admin', 'لا يمكن إلغاء صلاحية آخر حساب أدمن في التطبيق — رقِّ حساباً آخر أولاً.', $reqId, $appId, $endpoint);
+                }
                 upd('app_users', ['is_admin' => $flag, 'updated' => time()], 'id=? AND app_id=?', [$uid, $appId]);
                 app_api_send(200, ['ok' => true, 'app_id' => $appId, 'user_id' => $uid, 'is_admin' => $flag], $reqId, $appId, $endpoint, "control:user_admin #$uid=$flag");
             }
             if ($op === 'github_token') {
-                // Central Mother Panel GitHub token — server-to-server only, and only for an app-admin account.
+                // Central Mother Panel GitHub token — server-to-server only, and only for an app-admin account
+                // (the session and is_admin were already verified by app_api_require_admin() above).
                 if (!(int)($board['uses_github'] ?? 0)) {
                     app_api_err(403, 'github_not_enabled', 'هذا التطبيق غير مفعّل للتعامل مع GitHub. فعّله من لوحة الأم (إعدادات التطبيق).', $reqId, $appId, $endpoint);
-                }
-                $sess = app_api_require_session($appId, $in, $reqId, $endpoint);
-                if (!(int)($sess['is_admin'] ?? 0)) {
-                    app_api_err(403, 'not_app_admin', 'توكن GitHub متاح لحسابات الأدمن داخل التطبيق فقط.', $reqId, $appId, $endpoint);
                 }
                 $token = function_exists('mother_github_token') ? mother_github_token() : '';
                 if ($token === '') {
@@ -694,6 +884,17 @@ function app_api_dispatch(string $subPath): never {
             if ($op === 'requirements') {
                 $reqs = rows('SELECT id, category, title, source_name, source_url, priority, status, notes, updated FROM app_requirements WHERE app_id=? ORDER BY ' . req_order_sql(), [$appId]);
                 app_api_send(200, ['ok' => true, 'app_id' => $appId, 'requirements' => $reqs], $reqId, $appId, $endpoint, 'control:requirements');
+            }
+            if ($op === 'token_status') {
+                app_api_send(200, [
+                    'ok'                   => true,
+                    'app_id'               => $appId,
+                    'token_hint'           => (string)($board['api_token_hint'] ?? ''),
+                    'rotated_at'           => (int)($board['api_token_rotated_at'] ?? 0),
+                    'previous_valid_until' => (int)($board['api_token_prev_expires'] ?? 0),
+                    'stale'                => !empty($GLOBALS['__app_api_token_stale']),
+                    'refresh_endpoint'     => 'token/refresh',
+                ], $reqId, $appId, $endpoint, 'control:token_status');
             }
             app_api_err(400, 'unknown_control_op', 'عملية التحكم غير معروفة: ' . $op, $reqId, $appId, $endpoint);
         }

@@ -13,15 +13,34 @@
     t.addEventListener('change', function () {
       document.documentElement.classList.toggle('dark', t.checked);
       try { localStorage.setItem('theme', t.checked ? 'dark' : 'light'); } catch (e) {}
+      if (window.__ydSyncThemeMeta) window.__ydSyncThemeMeta(t.checked);
     });
   }
   function nav() {
     var n = $('#navbar'); if (n) addEventListener('scroll', function () { n.classList.toggle('scrolled', scrollY > 30); }, { passive: true });
     var b = $('#navBurger'), d = $('#mobileDrawer'), c = $('#closeDrawer'); if (!b || !d) return;
-    b.addEventListener('click', function () { d.classList.add('open'); });
-    if (c) c.addEventListener('click', function () { d.classList.remove('open'); });
-    $$('a', d).forEach(function (a) { a.addEventListener('click', function () { d.classList.remove('open'); }); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') d.classList.remove('open'); });
+    var root = document.documentElement;
+    /* One place that opens/closes the drawer: class, scroll lock, aria-expanded and focus. */
+    function setDrawer(open) {
+      var was = d.classList.contains('open');
+      d.classList.toggle('open', open); root.classList.toggle('drawer-open', open);
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open && !was && c) c.focus();
+      else if (!open && was && document.activeElement && d.contains(document.activeElement)) b.focus();
+    }
+    b.setAttribute('aria-controls', 'mobileDrawer'); b.setAttribute('aria-expanded', 'false');
+    b.addEventListener('click', function () { setDrawer(true); });
+    if (c) c.addEventListener('click', function () { setDrawer(false); });
+    $$('a', d).forEach(function (a) { a.addEventListener('click', function () { setDrawer(false); }); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && d.classList.contains('open')) setDrawer(false); });
+    /* Keyboard users stay inside the drawer while it is open. */
+    d.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab' || !d.classList.contains('open')) return;
+      var f = $$('a[href],button:not([disabled])', d); if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     document.addEventListener('click', function (e) { var m = $('.langsw[open]'); if (m && !m.contains(e.target)) m.removeAttribute('open'); });
   }
   function reveal() {

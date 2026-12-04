@@ -81,3 +81,18 @@ function safe_url(string $u): string {      // only http(s)/mailto/tel links are
 /** GitHub credentials: dashboard setting (Settings → GitHub) wins, config.php is the fallback. */
 function gh_token(): string { return trim(setting('github_token')) !== '' ? trim(setting('github_token')) : (string)cfg('github_token', ''); }
 function gh_user(): string { return trim(setting('github_user')) !== '' ? trim(setting('github_user')) : (string)cfg('github_user', ''); }
+
+/**
+ * Hardened cURL options: redirects may never leave http(s) (no file://, ftp://, gopher:// … SSRF via redirect),
+ * and TLS verification stays on. Use as: curl_setopt_array($ch, curl_hard_opts([...]));
+ */
+function curl_hard_opts(array $opts): array {
+    if (defined('CURLOPT_PROTOCOLS')) {
+        $p = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        $opts[CURLOPT_PROTOCOLS] = $p;
+        if (defined('CURLOPT_REDIR_PROTOCOLS')) $opts[CURLOPT_REDIR_PROTOCOLS] = $p;
+    }
+    $opts[CURLOPT_SSL_VERIFYPEER] = true;
+    $opts[CURLOPT_SSL_VERIFYHOST] = 2;
+    return $opts;
+}

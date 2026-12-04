@@ -24,9 +24,11 @@
 }
 ```
 
-- نقاط النهاية المستخدمة: `status` · `auth/register` · `auth/login` · `auth/session` · `auth/logout` · `sync` · `releases/check` · `content` · `licenses/verify` · `telemetry` · `control`
+- نقاط النهاية المستخدمة: `status` · `auth/register` · `auth/login` · `auth/session` · `auth/logout` · `sync` · `releases/check` · `content` · `licenses/verify` · `telemetry` · `control` · `rights`
 - الترويسات: `X-App-Token` (دائم) و`X-Session-Token` (بعد الدخول)
 - كل الردود JSON، وتُقرأ الأخطاء من `error.code`
+- **التوكن:** يُستلم مرة واحدة عبر `POST /api/v1/link` برمز الربط (8 محارف، يُستخدم مرة واحدة، صالح 15 دقيقة) ثم يُحفظ في مكان آمن. عند تدوير التوكن من اللوحة الأم يبقى التوكن السابق صالحاً 15 دقيقة فقط؛ فإذا جاء الرد بـ `token_stale: true` أو الترويسة `X-Token-Stale: 1` استدعِ `POST /api/v1/token/refresh` فوراً واحفظ التوكن الجديد.
+- **الصلاحيات الحية:** اقرأ `GET /api/v1/rights` عند كل تشغيل — أي تعديل في اللوحة الأم (إغلاق التسجيل، تعطيل المزامنة، حدّ أدنى جديد للإصدار) يصل للتطبيق فوراً بلا إعادة تثبيت ولا إعادة تسجيل دخول.
 
 ## 2. الجداول ونطاق app_id
 <!-- لا جداول مكرّرة لكل تطبيق -->
@@ -64,3 +66,4 @@
 4. `POST /api/v1/releases/check` يعيد `min_version` و`force_update` بشكل صحيح.
 5. في لوحة التحكم: تبويب «ملف التسليم» يظهر ✓ واللافتة ⛔ تختفي، وتبويب «المتطلبات» يعرض البنود أعلاه.
 6. تشغيل `mother_verify_run()` يعيد `passed: true`.
+7. `GET /api/v1/rights` يعيد الصلاحيات الحية، و`POST /api/v1/token/refresh` (عند `token_stale`) يعيد توكناً جديداً دون فقدان الجلسة.

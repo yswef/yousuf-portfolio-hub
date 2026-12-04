@@ -55,6 +55,7 @@ const BOARDS_API_ENDPOINTS = [
     ['status', 'GET'], ['auth/register', 'POST'], ['auth/login', 'POST'], ['auth/session', 'GET'],
     ['auth/logout', 'POST'], ['sync', 'POST'], ['releases/check', 'POST'], ['content', 'GET'],
     ['licenses/verify', 'POST'], ['licenses/activate', 'POST'], ['telemetry', 'POST'], ['control', 'GET/POST'],
+    ['rights', 'GET'], ['link', 'POST'], ['token/refresh', 'POST'],
 ];
 
 /** جدول نقاط الـ API لهذا التطبيق: الرابط الكامل + المسار النسبي + الرؤوس، مع زر نسخ مستقل لكل عنصر. */
@@ -121,6 +122,21 @@ function boards_panel_view(int $id, string $tab): void {
         if (!empty($b['description'])) echo '<p>' . e($b['description']) . '</p>';
         echo '<div class="row"><a class="btn ghost sm" href="' . e(adm_url('boards', ['edit' => $id])) . '">✏ تعديل البيانات الأساسية</a>';
         echo '<a class="btn ghost sm" href="' . e(adm_url('requirements', ['app_id' => $id])) . '">📋 فتح متطلبات التطبيق</a></div></div>';
+
+        // Auto-detected delivery files (nothing is ever typed or pasted by the user)
+        echo '<div class="panel"><h2>الكشف التلقائي لملفات اللوحة</h2>';
+        echo boards_detect_summary($b);
+        echo '<p class="muted">عند رفع ملف اللوحة المضغوط (أو وضعه في <code dir="ltr">data/boards/' . e((string)$b['slug']) . '/</code>) تُقرأ تلقائياً: قائمة الملفات، الخريطة، الخطة، ملف التسليم، وبيانات الموديل — دون أي إدخال يدوي.</p>';
+        btn_post('boards', 'autodetect', ['id' => $id, 'to_panel' => 1], '🔍 إعادة الكشف التلقائي الآن');
+        btn_post('boards', 'verify_install', ['id' => $id, 'to_panel' => 1], '✓ تحقق عميق من التثبيت');
+        echo '</div>';
+
+        // Live rights: what the app currently sees
+        echo '<div class="panel"><h2>الصلاحيات الحية (ما يقرؤه التطبيق الآن)</h2>';
+        echo '<p class="muted">التسجيل الذاتي: <b>' . (app_api_registration_open($id) ? 'مفتوح' : 'مغلق') . '</b> · آخر تدوير للتوكن: <b>' . e(fmt_date($b['api_token_rotated_at'] ?? 0) ?: '—') . '</b>'
+           . (!empty($b['api_token_prev_expires']) && (int)$b['api_token_prev_expires'] > time() ? ' · التوكن السابق صالح حتى <span dir="ltr">' . e(gmdate('H:i', (int)$b['api_token_prev_expires'])) . ' UTC</span>' : '') . '</p>';
+        echo '<p class="muted">تُقرأ من <code dir="ltr">GET /api/v1/rights</code> عند كل تشغيل للتطبيق، وأي تعديل هنا يصل للتطبيق فوراً بلا إعادة تثبيت.</p>';
+        echo '<div class="row"><a class="btn ghost sm" href="' . e(boards_panel_url($id, 'settings')) . '">🛠 تعديل الصلاحيات والربط</a></div></div>';
     }
 
     if ($tab === 'api') {
@@ -316,22 +332,39 @@ function boards_panel_view(int $id, string $tab): void {
     }
 
     if ($tab === 'settings') {
-        echo '<div class="panel"><h2>إعدادات اللوحة والتوكن</h2>';
+        $base = site_origin() . '/api/v1/';
+        echo '<div class="panel"><h2>ربط التطبيق — رمز ربط قصير بدل نسخ التوكن</h2>';
+        echo '<p class="muted">ولّد رمز ربط ثم أعطِه للتطبيق مرة واحدة: يستبدله التطبيق بـ <code dir="ltr">app_token</code> عبر <code dir="ltr">POST ' . e($base) . 'link</code> بالجسم <code dir="ltr">{"code":"ABCD-EFGH"}</code>. الرمز أحادي الاستخدام ويصلح 15 دقيقة، ولا يُخزَّن إلا كبصمة SHA-256.</p>';
+        btn_post('boards', 'pair_code', ['id' => $id], '🔗 توليد رمز ربط (صالح 15 دقيقة)');
+        if (!empty($_SESSION['new_pairing_code'])) {
+            $code = (string)$_SESSION['new_pairing_code']; $exp = (int)($_SESSION['new_pairing_exp'] ?? 0);
+            unset($_SESSION['new_pairing_code'], $_SESSION['new_pairing_exp']);
+            echo '<div class="note ok">رمز الربط (يُعرض مرة واحدة — صالح حتى <span dir="ltr">' . e(gmdate('H:i', $exp)) . ' UTC</span>):<br><code dir="ltr" style="font-size:1.4em;letter-spacing:.12em">' . e($code) . '</code></div>';
+            echo '<button type="button" class="btn ghost sm" data-copy="' . e($code) . '">📋 نسخ الرمز</button> ';
+            echo '<button type="button" class="btn ghost sm" data-copy="' . e('{"code":"' . $code . '"}') . '">📋 نسخ جسم الطلب JSON</button>';
+        }
+        echo '</div>';
+
+        echo '<div class="panel"><h2>توكن الـ API (تدوير آمن مع مهلة)</h2>';
         echo '<p class="muted">التوكن الحالي (مموّه): <code dir="ltr">' . e((string)($b['api_token_hint'] ?? '—')) . '</code> — يُعرض التوكن الكامل مرة واحدة فقط عند توليده.</p>';
-        echo '<form method="post" class="inline">' . csrf_field() . '<input type="hidden" name="m" value="boards"><input type="hidden" name="do" value="issue_api_token"><input type="hidden" name="board_id" value="' . $id . '"><button class="btn" type="submit">🔑 توليد توكن API جديد (يُبطل القديم)</button></form>';
+        echo '<p class="muted">التدوير يُبطل التوكن القديم بعد مهلة 15 دقيقة فقط، وخلالها تصل للتطبيق ترويسة <code dir="ltr">X-Token-Stale: 1</code> فيسحب التوكن الجديد من <code dir="ltr">POST ' . e($base) . 'token/refresh</code> — لا يتوقف التطبيق ولا يحتاج إعادة تثبيت.</p>';
+        btn_post('boards', 'rotate_token', ['board_id' => $id], '🔄 تدوير التوكن (مهلة 15 دقيقة للتطبيق)', 'btn', 'تدوير التوكن الآن؟ يبقى التوكن القديم صالحاً 15 دقيقة فقط.');
+        btn_post('boards', 'issue_api_token', ['board_id' => $id], '🔑 توليد توكن جديد وإبطال القديم فوراً', 'btn ghost sm', 'سيُبطل التوكن الحالي فوراً بلا مهلة. متأكد؟');
         if (!empty($_SESSION['new_api_token'])) {
             $tok = (string)$_SESSION['new_api_token']; unset($_SESSION['new_api_token']);
             echo '<div class="note ok">التوكن الجديد (انسخه الآن — لن يظهر مرة أخرى):<br><code dir="ltr" style="word-break:break-all">' . e($tok) . '</code></div>';
             echo '<button type="button" class="btn ghost sm" data-copy="' . e($tok) . '">📋 نسخ التوكن</button>';
         }
         echo '</div>';
-        echo '<div class="panel"><h2>سياسات التطبيق</h2>';
+
+        echo '<div class="panel"><h2>سياسات وصلاحيات التطبيق</h2>';
         f_open('boards', 'save_board_extra', ['board_id' => $id], false, 'form');
         f_in('min_app_version', 'الحد الأدنى لإصدار التطبيق (min_version)', (string)($b['min_app_version'] ?? ''), 'text', 'dir="ltr" placeholder="1.0.0"');
         f_chk('online_required', 'تسجيل الدخول إلزامي قبل فتح التطبيق (أونلاين دائماً)', !empty($b['online_required']));
         f_chk('sync_enabled', 'المزامنة بين الأجهزة مفعّلة', !empty($b['sync_enabled']));
+        f_chk('registration_open', 'التسجيل الذاتي مفتوح (auth/register) — أوقفه لتجعل إنشاء الحسابات بيد الأدمن فقط', app_api_registration_open($id));
         f_chk('uses_github', 'هذا التطبيق يتعامل مع GitHub والمستودعات (يفعّل توكن GitHub المركزي لحسابات الأدمن)', !empty($b['uses_github']));
-        echo '<button class="btn" type="submit">حفظ السياسات</button></form></div>';
+        echo '<button class="btn" type="submit">حفظ السياسات والصلاحيات</button></form></div>';
         // Central GitHub token for apps that manage repositories: copyable any time, server-side only.
         if (function_exists('mother_github_token_box')) {
             echo mother_github_token_box(!empty($b['uses_github'])

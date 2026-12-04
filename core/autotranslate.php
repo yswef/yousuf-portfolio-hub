@@ -23,7 +23,10 @@ function auto_translate_http(string $url, ?string $postBody = null, array $heade
             CURLOPT_CONNECTTIMEOUT => 4,
             CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
             CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
         ];
+        // Third-party translation mirrors may redirect: stay on HTTP(S) and keep TLS verification on.
+        if (function_exists('curl_hard_opts')) $opts = curl_hard_opts($opts);
         if ($postBody !== null) {
             $opts[CURLOPT_POST] = true;
             $opts[CURLOPT_POSTFIELDS] = $postBody;

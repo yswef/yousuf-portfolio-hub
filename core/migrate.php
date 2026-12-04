@@ -55,10 +55,10 @@ function modules_load(): array {
 /** Creates/updates all tables (core + modules) and runs each module's seed once. Returns a log. */
 function migrate_all(): array {
     $log = []; $T = schema_types();
-    $coreV = 3;
+    $coreV = 4;      // v4: app_pairings (token sync) — every statement is idempotent, so re-running is safe
     if ((int)setting('mv__core', '0') < $coreV) {
         run_sql_list(array_merge(core_schema($T), mother_panel_schema($T), team_schema($T)), $log, 'core');
-        set_setting('mv__core', (string)$coreV); $log[] = 'core: v3 ok';
+        set_setting('mv__core', (string)$coreV); $log[] = 'core: v' . $coreV . ' ok';
     }
     foreach (modules_load() as $id => $m) {
         $have = (int)setting('mv_' . $id, '0');
@@ -73,5 +73,6 @@ function migrate_all(): array {
     // uploaded by its own model, then verified through the MOTHER_PANEL_HANDOFF.md gate.
     try { mother_ensure_boards_columns(); } catch (Throwable $e) { $log[] = 'mother_cols: ' . $e->getMessage(); }
     try { mother_ensure_app_users_columns(); } catch (Throwable $e) { $log[] = 'mother_users_cols: ' . $e->getMessage(); }
+    try { mother_ensure_pairing_table(); } catch (Throwable $e) { $log[] = 'mother_pairing: ' . $e->getMessage(); }
     return $log;
 }

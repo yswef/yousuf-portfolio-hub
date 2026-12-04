@@ -12,6 +12,17 @@ declare(strict_types=1);
  */
 $ROOT = __DIR__;
 
+// Detailed diagnostics (PHP version, file names, update phase, error location, syntax scan) are for the
+// signed-in admin only; visitors get a plain up/down answer. Works without core/bootstrap.php on purpose.
+$isAdmin = false;
+try {
+    if (!empty($_COOKIE['ysid_admin'])) {
+        session_name('ysid_admin');
+        @session_start(['read_and_close' => true, 'cookie_httponly' => true]);
+        $isAdmin = !empty($_SESSION['admin_id']);
+    }
+} catch (Throwable $e) { $isAdmin = false; }
+
 $cfg = [];
 if (is_file($ROOT . '/config.php')) {
     try { $c = include $ROOT . '/config.php'; if (is_array($c)) $cfg = $c; } catch (Throwable $e) {}
@@ -69,9 +80,9 @@ if (is_file($log) && filesize($log) > 0) {
     }
 }
 
-// ?deep=1 → also syntax-check every PHP file so a truncated/partial upload is pinpointed.
+// ?deep=1 → also syntax-check every PHP file so a truncated/partial upload is pinpointed (admin only: it is expensive).
 $broken = [];
-if (isset($_GET['deep'])) {
+if (isset($_GET['deep']) && $isAdmin) {
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ROOT, FilesystemIterator::SKIP_DOTS));
     $n = 0;
     foreach ($it as $f) {
@@ -103,8 +114,16 @@ $out = [
 ];
 
 $key = (string)($_GET['key'] ?? '');
-if ($err['message'] !== '' && $key !== '' && hash_equals((string)($cfg['status_key'] ?? "\0"), $key)) {
+if ($err['message'] !== '' && ($isAdmin || ($key !== '' && hash_equals((string)($cfg['status_key'] ?? "\0"), $key)))) {
     $out['last_error']['message'] = $err['message'];
+}
+
+// Visitors: only "is the site healthy" — never versions, file names, update phase or error locations.
+if (!$isAdmin) {
+    $out = [
+        'ok'   => $out['ok'],
+        'hint' => $out['ok'] ? 'الموقع يعمل بشكل طبيعي.' : 'يوجد عطل مؤقت — يعمل فريق الصيانة على إصلاحه.',
+    ];
 }
 
 if (isset($_GET['json'])) {
@@ -132,6 +151,11 @@ a{color:#2dd4bf;text-decoration:none;font-size:.85rem}
 </style></head><body>
 <div class="card">
   <h1>حالة الموقع — فحص سريع</h1>
+  <?php if (!$isAdmin): ?>
+  <div class="row"><span>الحالة</span><span class="v <?= $out['ok'] ? 'ok' : 'bad' ?>"><?= $out['ok'] ? 'يعمل' : 'عطل مؤقت' ?></span></div>
+  <p style="color:#8fa9c3;font-size:.84rem;line-height:1.9;margin:14px 0 0"><?= htmlspecialchars($out['hint'], ENT_QUOTES) ?></p>
+  <p style="margin:14px 0 0"><a href="?json=1">JSON</a> · <a href="admin/">لوحة التحكم</a> · <a href="./">الموقع</a></p>
+  <?php else: ?>
   <div class="row"><span>PHP</span><span class="v"><?= htmlspecialchars($out['php'], ENT_QUOTES) ?></span></div>
   <div class="row"><span>الملفات</span><span class="v <?= $missing ? 'bad' : 'ok' ?>"><?= $missing ? count($missing) . ' ملف ناقص' : 'مكتملة' ?></span></div>
   <div class="row"><span>قاعدة البيانات</span><span class="v <?= $db === 'ok' ? 'ok' : ($db === 'fail' ? 'bad' : 'warn') ?>"><?= htmlspecialchars($db, ENT_QUOTES) ?></span></div>
@@ -142,4 +166,5 @@ a{color:#2dd4bf;text-decoration:none;font-size:.85rem}
   <?php if ($missing): ?><h2 style="font-size:.95rem;margin:16px 0 6px">ملفات يجب رفعها:</h2><ul><?php foreach ($missing as $mf) echo '<li><code>' . htmlspecialchars($mf, ENT_QUOTES) . '</code></li>'; ?></ul><?php endif; ?>
   <p style="color:#8fa9c3;font-size:.84rem;line-height:1.9;margin:14px 0 0"><?= htmlspecialchars($out['hint'], ENT_QUOTES) ?></p>
   <p style="margin:14px 0 0"><a href="?json=1">JSON</a> · <a href="?deep=1">فحص الصياغة</a> · <a href="admin/">لوحة التحكم</a> · <a href="./">الموقع</a></p>
+  <?php endif; ?>
 </div></body></html>
