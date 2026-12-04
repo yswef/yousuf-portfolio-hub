@@ -12,30 +12,48 @@
 4. **كل الردود JSON فقط** من `/api/...` — لا HTML أبداً حتى في الأخطاء.
 5. **ملف `MOTHER_PANEL_HANDOFF.md` إلزامي**: لا يُعدّ التثبيت مكتملاً قبل قراءته وتنفيذ بنوده وتسجيل نتيجة التحقق.
 
-## 2. المصادقة على مستوى التطبيق (App Token)
-- المفتاح يُولَّد من: **لوحة التحكم → لوحات الإدارة → 🎛 لوحة تحكم التطبيق → تبويب الإعدادات → توليد توكن API**.
-- يُخزَّن كبصمة SHA-256 فقط (`boards.api_token_hash`) — اعرضه مرة واحدة واحفظه في متغير بيئة على الاستضافة.
+## 2. المصادقة على مستوى التطبيق (App Token) — ربط وتدوير بلا إدخال يدوي
+- **الربط برمز قصير (المستحسن):** **لوحة التحكم → لوحات الإدارة → 🎛 لوحة تحكم التطبيق → تبويب الإعدادات → 🔗 توليد رمز ربط**. الرمز `ABCD-EFGH` صالح 15 دقيقة وأحادي الاستخدام، ويُخزَّن كبصمة SHA-256 فقط في `app_pairings`. التطبيق يستبدله بتوكنه:
+  ```
+  POST /api/v1/link      { "code": "ABCD-EFGH" }
+  → { "ok": true, "app_token": "mp_app_...", "app_id": 3, "api_base": "https://…/api/v1/" }
+  ```
+- **التوليد اليدوي:** «🔑 توليد توكن جديد وإبطال القديم فوراً» (للحالات الاستثنائية).
+- يُخزَّن التوكن كبصمة SHA-256 فقط (`boards.api_token_hash`) مع تلميح مموّه.
 - يُرسل في كل طلب: `X-App-Token: <token>` أو `Authorization: Bearer <token>`.
+- **التدوير الآمن (مهلة):** «🔄 تدوير التوكن» يُبقي التوكن السابق صالحاً **15 دقيقة** (`api_token_prev_hash` + `api_token_prev_expires`). خلال المهلة تصل للتطبيق ترويسة `X-Token-Stale: 1` والحقل `token_stale: true` في كل رد، فيسحب التوكن الجديد:
+  ```
+  POST /api/v1/token/refresh      (بالتوكن الحالي أو السابق خلال المهلة)
+  → { "ok": true, "app_token": "mp_app_...", "rotated_at": …, "grace": 900 }
+  ```
+  بعد انتهاء المهلة يُرفض التوكن القديم بـ `401 invalid_app_token`.
 
 كل طلب ناجح يعيد: `{ "ok": true, "req_id": "...", "ts": 1690000000, ... }`
 وكل خطأ: `{ "ok": false, "req_id": "...", "ts": ..., "error": { "code": "...", "message": "..." } }`
 `req_id` يُسجَّل في `audit_log` و`sync_log` لتتبّع أي شكوى من المستخدمين.
+
+**CORS:** `Access-Control-Allow-Origin` بقائمة سماح فقط (أصل اللوحة + روابط التطبيق المسجّلة + إعداد `api_allowed_origins`) — لا `*` أبداً في الردود الفعلية.
 
 ## 3. نقاط النهاية — `/api/v1/...`
 
 | النقطة | الطريقة | الحقول الأساسية | الوظيفة |
 |---|---|---|---|
 | `status` | GET | — | هوية التطبيق، الإصدارات، الإعدادات، الحزم، التطبيقات الشقيقة |
-| `auth/register` | POST | `email`, `password` (8+), `display_name`, `device_uid`, `platform`, `device_name`, `app_version` | إنشاء حساب داخل نطاق `app_id` + جلسة |
-| `auth/login` | POST | `email`, `password`, `device_uid`, … | تسجيل دخول + جلسة (`session_token`) |
-| `auth/session` | GET | رأس `X-Session-Token` | التحقق من الجلسة وإرجاع بيانات المستخدم |
+| `link` | POST | `code` | استبدال رمز الربط بتوكن التطبيق (بلا جلسة، محدود المعدل) |
+| `token/refresh` | POST | — | تدوير التوكن (يعمل بالتوكن الحالي أو السابق خلال المهلة) |
+| `rights` | GET | رأس `X-Session-Token` | الصلاحيات الحية + الإعدادات + التحديثات (تُقرأ عند كل تشغيل) |
+| `auth/register` | POST | `email`, `password` (8+), `display_name`, `device_uid`, `platform`, `device_name`, `app_version` | إنشاء حساب داخل نطاق `app_id` + جلسة (يُرفض بـ `403 registration_closed` إذا أُغلق التسجيل الذاتي من اللوحة الأم) |
+| `auth/login` | POST | `email`, `password`, `device_uid`, … | تسجيل دخول + جلسة (`session_token`) + `rights` |
+| `auth/session` | GET | رأس `X-Session-Token` | التحقق من الجلسة وإرجاع بيانات المستخدم + `rights` + الإعدادات + التحديثات |
 | `auth/logout` | POST | رأس `X-Session-Token` | إلغاء الجلسة الحالية |
 | `sync` | POST | `action: push\|pull`, `sync_data` (كائن), `base_version`, `force` + رأس `X-Session-Token` | مزامنة البيانات بين الأجهزة |
 | `releases/check` | POST | `version`, `version_code`, `sub_version`, `pack_version` | تحديث كامل (APK) + تحديثات فرعية + حزم جديدة |
 | `content` | GET | `pack_key` (اختياري) | حزم المحتوى والإعدادات السحابية |
-| `licenses/verify` / `licenses/activate` | POST | `code` (أو `license_key`)، و`holder` للتفعيل | التحقق من الترخيص وتفعيله |
-| `telemetry` | POST | `event: ping\|download\|review\|metric`, `metric`, `val`, `rating`, `body` | عدّادات التنزيل، تقييمات، قياسات |
-| `control` | GET/POST | `op: overview\|users\|user_status\|devices\|releases\|save_settings\|requirements` | لوحة تحكم داخل التطبيق، مقيّدة بـ `app_id` |
+| `licenses/verify` / `licenses/activate` | POST | `code` (أو `license_key`)، و`holder` للتفعيل | التحقق من الترخيص وتفعيله — بريد الحامل مموّه إلا لحامله المسجّل دخوله (`holder_masked: false`)، وحدّ 60 محاولة لكل 5 دقائق لكل IP (`429 rate_limited`) |
+| `telemetry` | POST | `event: ping\|download\|review\|metric`, `metric`, `val`, `rating`, `body` | عدّادات التنزيل، تقييمات، قياسات — `review` يتطلب جلسة (الكاتب من الجلسة) |
+| `control` | GET/POST | `op: overview\|users\|user_status\|user_admin\|devices\|releases\|save_settings\|requirements\|github_token\|token_status` | لوحة تحكم داخل التطبيق، مقيّدة بـ `app_id`. `overview` يتطلب جلسة؛ **كل العمليات الأخرى تتطلب جلسة حساب أدمن** (`is_admin=1`) |
+
+**الصلاحيات الحية (`rights`):** `is_admin`, `role`, `account_status`, `online_required`, `sync_enabled`, `uses_github`, `min_version`, `app_status`, `registration_open`, `server_time` — تُقرأ من قاعدة البيانات في كل نداء، فأي تعديل في اللوحة الأم يصل للتطبيق فوراً بلا إعادة تثبيت ولا إعادة تسجيل دخول.
 
 **تعارض المزامنة:** إذا أرسلت `base_version` أقدم من نسخة السحابة وبدون `force`، يعيد الخادم `409 sync_conflict` مع `server_version` و`server_data` — اعرض للمستخدم خيار الدمج أو الاستبدال.
 
@@ -53,6 +71,7 @@
 | `app_settings_kv` | `UNIQUE(app_id, cfg_key)` | إعدادات سحابية لكل تطبيق |
 | `asset_sources` | — | مصادر الأصول (صوت، صورة، أيقونة، خط، فيديو، بيانات) |
 | `app_requirements` | — | متطلبات كل تطبيق (ناقص/تم توفيره + مصدر + أولوية) |
+| `app_pairings` | `UNIQUE(code_hash)` | رموز الربط القصيرة (أحادية الاستخدام، 15 دقيقة، بصمة SHA-256 فقط) |
 | `sync_log` | `(app_id, ...)` | سجل المزامنة لكل طلب |
 
 **ممنوع** إنشاء `users_<app>` أو أي جدول مكرّر لكل تطبيق. أي جدول جديد يجب أن يكون مشتركاً وبعمود `app_id`.
@@ -60,9 +79,10 @@
 ## 5. تبويبات لوحة تحكم التطبيق (داخل الموقع)
 `admin/?m=boards&panel=<id>&tab=...`
 
-`overview` · `users` · `sessions` · `devices` · `releases` · `content` · `licenses` · `requirements` · `handoff` · `settings`
+`overview` · `users` (المستخدمون والجلسات) · `devices` · `releases` · `content` · `api` · `licenses` · `requirements` · `handoff` · `settings`
 
 تنفّذ كل العمليات على الجداول أعلاه مع تحقّق CSRF، وتُسجَّل في `audit_log`.
+**الكشف التلقائي:** عند رفع `panel.zip` (أو وضعه في `data/boards/<slug>/`) تُقرأ تلقائياً: قائمة الملفات، الخريطة (`MOTHER_PANEL_MAP.json` / `map.json` / `mother-panel.json`)، الخطة (`plan.json`)، ملف التسليم، وبيانات الموديل — وتُعبَّأ الحقول الفارغة منها. «✓ تحقق عميق» يفحص وجود ملفات الخريطة وبصمات SHA-256. لا يُطلب من المستخدم لصق أي شيء.
 
 ## 6. متطلبات التطبيقات (وحدة مستقلة)
 `admin/?m=requirements`
@@ -79,9 +99,16 @@
 - القالب الجاهز: [`docs/MOTHER_PANEL_HANDOFF.template.md`](MOTHER_PANEL_HANDOFF.template.md).
 
 ## 8. الزر العائم للعودة
-- صفحات الموقع العامة: زر ثابت أسفل الشاشة → **⌂ الموقع الأساسي**.
-- المواقع الخاصة/المقفلة (`/s/<slug>/`) وصفحات التطبيقات: زر → **🔒 العودة للوحة التحكم الأساسية** فقط.
+- صفحات المواقع المنشورة (`/s/<slug>/`): يُحقن الزر **تلقائياً** في كل صفحة — العامة → **⌂ الموقع الأساسي**، والخاصة/المقفلة → **🔒 العودة للوحة التحكم الأساسية** فقط.
+- لإخفائه في صفحة معيّنة: `<meta name="yd-fab" content="off">` في رأسها.
+- الصفحة التي تحمل زرها الخاص (`#yd-home-fab`) تحتفظ بشكلها، وتُصحَّح روابطها فقط لتعمل على هذا الموقع (الجذر `/` ولوحة التحكم `/admin/`).
 - سياسة CSP للمواقع العامة تتضمّن `sandbox … allow-top-navigation-by-user-activation` حتى يعمل الزر داخل الإطار دون كسر العزل.
+
+## 8-ب. البرومتات الجاهزة
+`admin/?m=boards&view=prompts` (وداخل صفحة كل لوحة):
+- **📦 نشر اللوحة:** ملف مضغوط واحد `docs/mother-panel/<slug>-mother-panel.zip` بجانب المستودع + Release asset، وجذره هو جذر اللوحة، ويضم `MOTHER_PANEL_HANDOFF.md` و`MOTHER_PANEL_MAP.json` و`model_data.json` و`plan.json`.
+- **🎨 مطابقة ترتيب اللوحة الأم وسهولة العرض:** نفس تسلسل الأقسام والتبويبات، RTL، خط Cairo، ألوان الهوية، mobile-first من 360px، بلا تكرار لما تعرضه اللوحة الأم.
+- كلاهما في `core/prompts.php` (نص جاهز بلا أي قيمة سرية) ويُدرج تلقائياً في برومت كل لوحة.
 
 ## 9. توكن GitHub المركزي (للتطبيقات التي تتعامل مع المستودعات)
 - توكن واحد فقط في اللوحة الأم: **الإعدادات ← GitHub** (`github_token` في جدول `settings`، مع بديل من `config.php`).
@@ -113,7 +140,7 @@
 ## 11. التحقق الآلي
 ```php
 require ROOT . '/core/bootstrap.php';
-$r = mother_verify_run();                 // بصمات الملفات، الجداول المكرّرة، نطاق app_id، JSON فقط، الأزرار العائمة، بوابة التسليم، وحدة المتطلبات، الفريق، توكن GitHub
+$r = mother_verify_run();                 // بصمات الملفات، الجداول المكرّرة، نطاق app_id، JSON فقط، الأزرار العائمة، بوابة التسليم، وحدة المتطلبات، الفريق، توكن GitHub، تزامن التوكن والصلاحيات والكشف التلقائي
 mother_verify_write_report($r);           // data/mother-verify-<timestamp>.md
 ```
 تمرير الفحص شرط لنشر أي تعديل على طبقة الربط.

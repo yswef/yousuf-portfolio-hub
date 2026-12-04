@@ -15,6 +15,7 @@ function mother_verify_file_fingerprints(): array {
         'core/migrate.php',
         'core/mother_schema.php',
         'core/handoff.php',
+        'core/prompts.php',
         'core/app_api.php',
         'core/sites.php',
         'core/mother_verify.php',
@@ -110,7 +111,8 @@ function mother_verify_app_id_scoping(): array {
     // 3. Boards carry the unified app-scoped columns (no board/app rows are seeded by the panel)
     try {
         $cols = mother_verify_columns('boards');
-        $need = ['handoff_status', 'handoff_md', 'api_token_hash', 'api_token_hint', 'min_app_version', 'online_required', 'sync_enabled', 'uses_github'];
+        $need = ['handoff_status', 'handoff_md', 'api_token_hash', 'api_token_hint', 'min_app_version', 'online_required', 'sync_enabled', 'uses_github',
+                 'api_token_prev_hash', 'api_token_prev_expires', 'api_token_rotated_at', 'public_app_id', 'panel_files_json', 'panel_detected_at'];
         $missingCols = array_values(array_diff($need, $cols));
         $checks['boards_unified_columns'] = !$missingCols;
         $checks['boards_missing_columns'] = $missingCols;
@@ -161,11 +163,25 @@ function mother_verify_floating_buttons(): array {
     $checks = [];
     try {
         $sites = (string)file_get_contents(ROOT . '/core/sites.php');
+        $schema = (string)file_get_contents(ROOT . '/core/mother_schema.php');
         $checks['sites_injects_fab'] = str_contains($sites, 'site_inject_fab') && str_contains($sites, 'render_floating_return_btn');
         $checks['sites_lock_fab_admin_only'] = str_contains($sites, 'site_lock_page') && str_contains($sites, 'render_floating_return_btn(true)');
         $checks['sites_csp_allows_top_nav'] = str_contains($sites, 'allow-top-navigation-by-user-activation');
-        $checks['sites_public_to_main'] = str_contains($sites, 'الموقع الأساسي');
-        $checks['sites_locked_to_admin'] = str_contains($sites, 'لوحة التحكم الأساسية');
+        // The labels live in the shared helper (render_floating_return_btn) since the panel injects it everywhere.
+        $checks['sites_public_to_main'] = str_contains($sites, 'الموقع الأساسي') || str_contains($schema, 'الموقع الأساسي');
+        $checks['sites_locked_to_admin'] = str_contains($sites, 'لوحة التحكم الأساسية') || str_contains($schema, 'لوحة التحكم الأساسية');
+        // Hosted pages get the button by default and may opt out; pages that ship their own keep it (links fixed).
+        if (function_exists('site_inject_fab')) {
+            $plain = '<html><head></head><body>x</body></html>';
+            $off   = '<html><head><meta name="yd-fab" content="off"></head><body>x</body></html>';
+            $hard  = '<body><div id="yd-home-fab"><a href="https://old.example/panel/">p</a></div></body>';
+            $fixed = site_inject_fab($hard, false);
+            $checks['sites_fab_default_on'] = str_contains(site_inject_fab($plain, false), 'mp-fab-return');
+            $checks['sites_fab_opt_out'] = site_inject_fab($off, false) === $off;
+            $checks['sites_fixes_hardcoded_fab_links'] = str_contains($fixed, url('admin/')) && !str_contains($fixed, 'old.example') && !str_contains($fixed, 'mp-fab-return');
+        } else {
+            $checks['sites_fab_default_on'] = false;
+        }
     } catch (Throwable $e) { $checks['sites_injects_fab'] = false; }
     try {
         $layout = (string)file_get_contents(ROOT . '/app/layout.php');
@@ -181,6 +197,47 @@ function mother_verify_floating_buttons(): array {
         $checks['fab_helper_exists'] = str_contains($schema, 'function render_floating_return_btn');
         $checks['fab_locked_admin_only'] = str_contains($schema, "url('admin/')") && str_contains($schema, 'لوحة التحكم الأساسية');
     } catch (Throwable $e) { $checks['fab_helper_exists'] = false; }
+    return $checks;
+}
+
+/** Token sync + rights + auto-detection + ready-made prompts (the "no manual entry" contract). */
+function mother_verify_token_sync(): array {
+    $checks = [];
+    try {
+        $api = (string)file_get_contents(ROOT . '/core/app_api.php');
+        $ms  = (string)file_get_contents(ROOT . '/core/mother_schema.php');
+        $mod = (string)file_get_contents(ROOT . '/admin/modules/boards/module.php');
+        $lib = (string)file_get_contents(ROOT . '/admin/modules/boards/lib.php');
+        $pr  = is_file(ROOT . '/core/prompts.php') ? (string)file_get_contents(ROOT . '/core/prompts.php') : '';
+
+        // Token rotation keeps the previous token valid for a grace window; the app refreshes by itself.
+        $checks['schema_prev_token_grace'] = str_contains($ms, 'api_token_prev_hash') && str_contains($ms, 'api_token_prev_expires') && str_contains($ms, 'function board_issue_api_token');
+        $checks['api_accepts_prev_token'] = str_contains($api, 'api_token_prev_hash=? AND api_token_prev_expires>?');
+        $checks['api_flags_stale_token'] = str_contains($api, 'X-Token-Stale') && str_contains($api, '__app_api_token_stale');
+        $checks['api_token_refresh'] = str_contains($api, "case 'token/refresh'");
+        // One-time pairing code instead of copying a long token.
+        $checks['pairing_table'] = str_contains($ms, 'app_pairings') && str_contains($ms, 'function mother_ensure_pairing_table');
+        $checks['pairing_functions'] = str_contains($ms, 'function board_pairing_create') && str_contains($ms, 'function board_pairing_consume');
+        $checks['api_link_endpoint'] = str_contains($api, "\$clean === 'link'") && str_contains($api, 'board_pairing_consume');
+        $checks['ui_pairing_button'] = str_contains($lib, 'pair_code') && str_contains($mod, "'pair_code'");
+        // Rights are served live; control operations need an app-admin session.
+        $checks['api_rights_endpoint'] = str_contains($api, "case 'rights'") && str_contains($api, 'function app_api_rights');
+        $checks['api_control_admin_only'] = str_contains($api, 'app_api_require_admin(') && str_contains($api, "\$adminOps = [");
+        $checks['api_registration_switch'] = str_contains($api, 'function app_api_registration_open') && str_contains($api, 'registration_closed');
+        $checks['api_masks_email'] = str_contains($api, 'function app_api_mask_email') && str_contains($api, 'holder_masked');
+        $checks['api_cors_allowlist'] = str_contains($api, 'function app_api_cors_origin') && !str_contains($api, "'Access-Control-Allow-Origin: *'");
+        // Panel files are auto-detected; nothing is typed or pasted by hand.
+        $checks['autodetect_exists'] = str_contains($mod, 'function boards_autodetect') && str_contains($mod, 'function boards_verify_report');
+        $checks['autodetect_ui'] = str_contains($lib, 'boards_detect_summary') && str_contains($mod, "'autodetect'");
+        $checks['handoff_extracts_plan_and_files'] = str_contains((string)file_get_contents(ROOT . '/core/handoff.php'), "'plan'") && str_contains((string)file_get_contents(ROOT . '/core/handoff.php'), "'files'");
+        // Ready-made prompts: publish the zip beside the repository + match the Mother Panel layout.
+        $checks['prompts_zip_delivery'] = str_contains($pr, 'function mother_zip_delivery_prompt') && str_contains($pr, 'docs/mother-panel/');
+        $checks['prompts_layout_match'] = str_contains($pr, 'function mother_layout_prompt') && str_contains($pr, '#0d9488');
+        $checks['prompt_includes_zip_and_layout'] = str_contains($mod, 'mother_zip_delivery_prompt(') && str_contains($mod, 'ترتيب اللوحة وسهولة العرض');
+        $checks['prompt_includes_token_sync'] = str_contains($mod, 'token/refresh') && str_contains($mod, '/api/v1/rights');
+    } catch (Throwable $e) {
+        $checks['error'] = $e->getMessage();
+    }
     return $checks;
 }
 
@@ -285,12 +342,13 @@ function mother_verify_run(): array {
         'requirements' => mother_verify_requirements_module(),
         'team' => mother_verify_team(),
         'github_token' => mother_verify_github_token(),
+        'token_sync' => mother_verify_token_sync(),
     ];
     // Overall pass/fail per group
     $fail = [];
     if ($result['duplicates']['forbidden']) $fail[] = 'duplicate tables: ' . implode(',', $result['duplicates']['forbidden']);
     if ($result['duplicates']['missing_required']) $fail[] = 'missing required tables: ' . implode(',', $result['duplicates']['missing_required']);
-    foreach (['scoping', 'json_only', 'floating', 'handoff', 'requirements', 'team', 'github_token'] as $g) {
+    foreach (['scoping', 'json_only', 'floating', 'handoff', 'requirements', 'team', 'github_token', 'token_sync'] as $g) {
         foreach ($result[$g] as $k => $v) {
             if (is_bool($v) && !$v) $fail[] = "$g.$k";
         }
@@ -353,6 +411,9 @@ function mother_verify_write_report(array $result): string {
     $lines[] = '';
     $lines[] = '## توكن GitHub المركزي';
     foreach ($result['github_token'] as $k => $v) $lines[] = '- ' . $k . ': ' . (is_bool($v) ? ($v ? '✓' : '✗') : json_encode($v, JSON_UNESCAPED_UNICODE));
+    $lines[] = '';
+    $lines[] = '## تزامن التوكن والصلاحيات والكشف التلقائي';
+    foreach (($result['token_sync'] ?? []) as $k => $v) $lines[] = '- ' . $k . ': ' . (is_bool($v) ? ($v ? '✓' : '✗') : json_encode($v, JSON_UNESCAPED_UNICODE));
     $lines[] = '';
     $lines[] = '---';
     $lines[] = 'أُنشئ تلقائياً بواسطة core/mother_verify.php في ' . $result['finished'] . '.';

@@ -40,7 +40,7 @@ function page_start(array $m = []): void {
 <html lang="<?= cur_lang() ?>" dir="<?= $dir ?>">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark">
 <title><?= e($title) ?></title>
 <meta name="description" content="<?= e($desc) ?>">
 <?php if (yd_fab_is_on()): ?><meta name="yd-fab" content="on"><?php endif; ?>
@@ -52,11 +52,11 @@ function page_start(array $m = []): void {
 <?php if ($v = setting('bing_verify')): ?><meta name="msvalidate.01" content="<?= e($v) ?>"><?php endif; ?>
 <meta property="og:title" content="<?= e($title) ?>"><meta property="og:description" content="<?= e($desc) ?>">
 <meta property="og:type" content="<?= e($m['type'] ?? 'website') ?>"><meta property="og:url" content="<?= e($path(cur_lang())) ?>"><meta property="og:image" content="<?= e($img) ?>">
-<meta name="twitter:card" content="summary"><meta name="theme-color" content="#050b14">
+<meta name="twitter:card" content="summary"><meta name="theme-color" content="#f5f8fb">
 <meta name="theme-default" content="<?= e(setting('theme_default', 'system')) ?>">
 <link rel="icon" href="<?= url('assets/img/favicon.ico') ?>"><link rel="icon" type="image/png" sizes="32x32" href="<?= url('assets/img/favicon-32.png') ?>">
 <link rel="apple-touch-icon" href="<?= url('assets/img/favicon-192.png') ?>"><link rel="manifest" href="<?= url('manifest.webmanifest') ?>">
-<link rel="stylesheet" href="<?= url('assets/css/fonts.css') ?>"><link rel="stylesheet" href="<?= url('assets/css/style.css') ?>?v=5">
+<link rel="stylesheet" href="<?= url('assets/css/fonts.css') ?>"><link rel="stylesheet" href="<?= url('assets/css/style.css') ?>?v=6">
 <script src="<?= url('assets/js/theme.js') ?>"></script>
 <?php if (!empty($m['jsonld'])): ?><script type="application/ld+json"><?= json_encode($m['jsonld'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) ?></script><?php endif; ?>
 </head>
@@ -66,17 +66,17 @@ function page_start(array $m = []): void {
 <nav class="navbar" id="navbar">
   <a href="<?= lurl() ?>" class="nav-logo"><img src="<?= url('assets/img/favicon-32.png') ?>" alt="" width="34" height="34"><span><?= e($name) ?></span></a>
   <ul class="nav-links">
-    <?php foreach ($nav as $k => $p): ?><li><a class="<?= ($p === '' ? $rest === '' : $first === $p) ? 'active' : '' ?>" href="<?= lurl($p) ?>"><?= e(t('nav_' . $k)) ?></a></li><?php endforeach; ?>
-    <?php foreach (nav_pages() as $np): ?><li><a class="<?= $rest === 'p/' . $np['slug'] ? 'active' : '' ?>" href="<?= lurl('p/' . $np['slug']) ?>"><?= e(L($np['title_i18n'], $np['slug'])) ?></a></li><?php endforeach; ?>
+    <?php foreach ($nav as $k => $p): $on = ($p === '' ? $rest === '' : $first === $p); ?><li><a class="<?= $on ? 'active' : '' ?>"<?= $on ? ' aria-current="page"' : '' ?> href="<?= lurl($p) ?>"><?= e(t('nav_' . $k)) ?></a></li><?php endforeach; ?>
+    <?php foreach (nav_pages() as $np): $on = $rest === 'p/' . $np['slug']; ?><li><a class="<?= $on ? 'active' : '' ?>"<?= $on ? ' aria-current="page"' : '' ?> href="<?= lurl('p/' . $np['slug']) ?>"><?= e(L($np['title_i18n'], $np['slug'])) ?></a></li><?php endforeach; ?>
   </ul>
   <div class="nav-actions">
     <details class="langsw"><summary aria-label="<?= e(t('language')) ?>">🌐 <?= strtoupper(cur_lang()) ?></summary>
       <div class="langsw-menu"><?php foreach (LANGS as $l => $inf): ?><a hreflang="<?= $l ?>" class="<?= $l === cur_lang() ? 'on' : '' ?>" href="<?= e(lurl($rest, $l)) ?>"><?= e($inf['name']) ?></a><?php endforeach; ?></div></details>
     <label class="theme-switch" title="<?= e(t('theme')) ?>"><input type="checkbox" id="themeSwitch" aria-label="<?= e(t('theme')) ?>"><span class="knob"></span></label>
-    <button class="nav-burger" id="navBurger" aria-label="<?= e(t('menu')) ?>">☰</button>
+    <button class="nav-burger" id="navBurger" aria-label="<?= e(t('menu')) ?>" aria-controls="mobileDrawer" aria-expanded="false">☰</button>
   </div>
 </nav>
-<div class="mobile-drawer" id="mobileDrawer"><button class="close-drawer" id="closeDrawer" aria-label="close">×</button>
+<div class="mobile-drawer" id="mobileDrawer" role="dialog" aria-modal="true" aria-label="<?= e(t('menu')) ?>"><button class="close-drawer" id="closeDrawer" aria-label="<?= e(t('close')) ?>">×</button>
   <?php foreach ($nav as $k => $p): ?><a href="<?= lurl($p) ?>"><?= e(t('nav_' . $k)) ?></a><?php endforeach; ?>
   <?php foreach (nav_pages() as $np): ?><a href="<?= lurl('p/' . $np['slug']) ?>"><?= e(L($np['title_i18n'], $np['slug'])) ?></a><?php endforeach; ?>
 </div>
@@ -104,7 +104,7 @@ function page_end(): void {
   <p>© <?= gmdate('Y') ?> <?= e(setting_l('name')) ?> · <?= e(t('rights')) ?></p>
 </footer>
 <?= $fab ?>
-<script src="<?= url('assets/js/app.js') ?>?v=3" defer></script>
+<script src="<?= url('assets/js/app.js') ?>?v=4" defer></script>
 </body>
 </html>
 <?php

@@ -61,6 +61,7 @@
  "language": "Language",
  "theme": "Toggle theme",
  "menu": "Menu",
+ "close": "Close",
  "now_label": "Right now",
  "hero_name_hi": "Hi, I'm",
  "stat_apps": "Apps to download",

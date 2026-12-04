@@ -178,13 +178,13 @@ function update_download_github(string $repo, string $branch, array $s): array {
         $fp = fopen($zip, 'wb');
         if (!$fp) throw new RuntimeException('تعذّر إنشاء ملف التنزيل داخل data/update/dl.');
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
+        curl_setopt_array($ch, curl_hard_opts([
             CURLOPT_FILE => $fp,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_TIMEOUT => 120,
             CURLOPT_CONNECTTIMEOUT => 20,
-        ]);
+        ]));
         $ok = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
@@ -212,13 +212,13 @@ function update_http_json(string $url, array $headers): ?array {
     try {
         if (function_exists('curl_init')) {
             $ch = curl_init($url);
-            curl_setopt_array($ch, [
+            curl_setopt_array($ch, curl_hard_opts([
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_HTTPHEADER => $headers,
                 CURLOPT_TIMEOUT => 20,
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_FOLLOWLOCATION => true,
-            ]);
+            ]));
             $body = curl_exec($ch);
             $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
@@ -869,7 +869,12 @@ function update_admin_overlay(): string {
     <div class="upd-bar"><i style="width:<?= (int)$pct ?>%"></i></div>
     <div class="upd-actions">
       <?php if ($failed): ?>
-        <a class="btn sm danger" href="<?= e($stepUrl . '?token=' . urlencode($token) . '&rollback=1') ?>">⏪ تراجع عن التحديث</a>
+        <form method="post" action="<?= e($stepUrl) ?>" style="display:contents;margin:0">
+          <input type="hidden" name="token" value="<?= e($token) ?>">
+          <input type="hidden" name="rollback" value="1">
+          <?= csrf_field() ?>
+          <button class="btn sm danger" type="submit">⏪ تراجع عن التحديث</button>
+        </form>
         <a class="btn sm ghost" href="<?= e(adm_url('updater')) ?>">إعادة المحاولة</a>
       <?php else: ?>
         <small data-upd-pct><?= (int)$pct ?>%</small>

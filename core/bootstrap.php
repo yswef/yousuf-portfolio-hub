@@ -11,7 +11,7 @@ date_default_timezone_set('UTC');
 // A single missing file must never take the whole site down (incomplete FTP uploads are the #1 cause
 // of "HTTP 500 after an update"). Optional modules are only loaded when they exist, and every caller
 // guards with function_exists().
-$__coreFiles = ['helpers', 'db', 'security', 'i18n', 'autotranslate', 'markdown', 'upload', 'totp', 'mother_schema', 'team', 'handoff', 'app_api', 'mother_verify', 'migrate', 'sites', 'backup', 'update'];
+$__coreFiles = ['helpers', 'db', 'security', 'i18n', 'autotranslate', 'markdown', 'upload', 'totp', 'mother_schema', 'team', 'prompts', 'handoff', 'app_api', 'mother_verify', 'migrate', 'sites', 'backup', 'update'];
 $__coreMissing = [];
 foreach ($__coreFiles as $__f) {
     if (is_file(__DIR__ . '/' . $__f . '.php')) require __DIR__ . '/' . $__f . '.php';

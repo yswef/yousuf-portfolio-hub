@@ -27,8 +27,8 @@ function adm_title(array $m): string { return $m['title']['ar'] ?? $m['title']['
 
 function adm_page_open(string $title): void {
     ?><!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow"><title><?= e($title) ?></title>
-<link rel="icon" href="<?= url('assets/img/favicon-32.png') ?>"><link rel="stylesheet" href="<?= url('assets/css/fonts.css') ?>"><link rel="stylesheet" href="<?= url('admin/assets/admin.css') ?>?v=4"></head><?php
+<meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="dark"><meta name="theme-color" content="#040912"><title><?= e($title) ?></title>
+<link rel="icon" href="<?= url('assets/img/favicon-32.png') ?>"><link rel="stylesheet" href="<?= url('assets/css/fonts.css') ?>"><link rel="stylesheet" href="<?= url('admin/assets/admin.css') ?>?v=5"></head><?php
 }
 function adm_login_page(string $step, string $err): void {
     adm_page_open('تسجيل الدخول');
@@ -54,17 +54,17 @@ function adm_head(string $cur): void {
     $groups = [];
     foreach ($MODS as $id => $m) $groups[$m['group'] ?? 'app'][] = $m;
     adm_page_open('لوحة التحكم — ' . ($cur === 'dashboard' ? 'الرئيسية' : adm_title($MODS[$cur])));
-    ?><body><div class="shell">
+    ?><body><a class="skip" href="#main">تخطّي إلى المحتوى</a><div class="shell">
 <aside class="side" data-side>
   <div class="side-top"><a class="brand" href="<?= adm_url() ?>">◆ <?= e(setting_l('name') ?: 'لوحة التحكم') ?></a>
-  <button class="burger" data-side-toggle aria-label="menu">☰</button></div>
+  <button class="burger" data-side-toggle aria-label="القائمة" aria-expanded="false">☰</button></div>
   <nav>
-    <a class="<?= $cur === 'dashboard' ? 'on' : '' ?>" href="<?= adm_url() ?>"><i>⌂</i>الرئيسية</a>
+    <a class="<?= $cur === 'dashboard' ? 'on' : '' ?>"<?= $cur === 'dashboard' ? ' aria-current="page"' : '' ?> href="<?= adm_url() ?>"><i>⌂</i>الرئيسية</a>
     <?php foreach (ADM_GROUPS as $g => $gl): if (empty($groups[$g])) continue;
         $hasActive = false; foreach ($groups[$g] as $m) if ($cur === $m['id']) { $hasActive = true; break; } ?>
       <details class="grp-box"<?= $hasActive ? ' open' : '' ?>><summary class="grp"><?= e($gl) ?></summary>
       <?php foreach ($groups[$g] as $m): $b = isset($m['badge']) ? (int)($m['badge'])() : 0; ?>
-        <a class="<?= $cur === $m['id'] ? 'on' : '' ?>" href="<?= adm_url($m['id']) ?>"><i><?= e($m['icon']) ?></i><?= e(adm_title($m)) ?><?= $b ? '<b class="pill">' . $b . '</b>' : '' ?></a>
+        <a class="<?= $cur === $m['id'] ? 'on' : '' ?>"<?= $cur === $m['id'] ? ' aria-current="page"' : '' ?> href="<?= adm_url($m['id']) ?>"><i><?= e($m['icon']) ?></i><?= e(adm_title($m)) ?><?= $b ? '<b class="pill">' . $b . '</b>' : '' ?></a>
       <?php endforeach; ?>
       </details>
     <?php endforeach; ?>
@@ -75,11 +75,11 @@ function adm_head(string $cur): void {
     <form method="post"><?= csrf_field() ?><input type="hidden" name="do" value="logout"><button class="link">⎋ خروج</button></form>
   </div>
 </aside>
-<main class="main">
+<main class="main" id="main">
 <?php if (!empty($_SESSION['flash'])): [$fm, $fo] = $_SESSION['flash']; unset($_SESSION['flash']); ?><div class="note <?= $fo ? 'ok' : 'bad' ?>"><?= e($fm) ?></div><?php endif;
     if (function_exists('update_admin_overlay')) echo update_admin_overlay();
 }
-function adm_foot(): void { echo '</main></div><script src="' . url('admin/assets/admin.js') . '?v=5" defer></script></body></html>'; }
+function adm_foot(): void { echo '</main></div><script src="' . url('admin/assets/admin.js') . '?v=6" defer></script></body></html>'; }
 function adm_h(string $t, string $sub = ''): void { echo '<header class="ph"><h1>' . e($t) . '</h1>' . ($sub !== '' ? '<p class="muted">' . e($sub) . '</p>' : '') . '</header>'; }
 
 /* ---------- form helpers ---------- */

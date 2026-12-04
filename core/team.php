@@ -69,8 +69,8 @@ function team_role_modules(): array {
 /** Actions a role may NOT run inside a module it can open (least-privilege overrides). */
 function team_role_blocked_actions(): array {
     return [
-        'analyst' => ['*write*', 'save', 'delete', 'toggle', 'issue_api_token', 'verify_handoff', 'save_release', 'save_pack', 'save_setting', 'upload_panel', 'publish', 'sync'],
-        'designer' => ['delete', 'publish', 'save_release', 'verify_handoff', 'issue_api_token'],
+        'analyst' => ['*write*', 'save', 'delete', 'toggle', 'issue_api_token', 'rotate_token', 'pair_code', 'autodetect', 'verify_handoff', 'save_release', 'save_pack', 'save_setting', 'upload_panel', 'publish', 'sync'],
+        'designer' => ['delete', 'publish', 'save_release', 'verify_handoff', 'issue_api_token', 'rotate_token', 'pair_code'],
         'developer' => ['delete_board', 'delete_site', 'delete_backup'],
     ];
 }

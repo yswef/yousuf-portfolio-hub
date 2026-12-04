@@ -115,7 +115,9 @@ return [
         f_in('title', 'اسم البطاقة (اختياري)', '', 'text', 'maxlength="190"');
         f_ta('description', 'وصف مختصر (اختياري)', '', 2, 'maxlength="1000"');
         f_chk('is_public', 'عام للجميع (غير مفعّل = للمدير فقط)', false);
-        echo '<p class="muted hint">' . e($lim) . '</p><div class="row"><button class="btn" type="submit">رفع ونشر</button>'; sites_copy_btn(sites_brand_css(), '🎨 نسخ ألوان الهوية'); echo '</div></form></div>';
+        echo '<p class="muted hint">' . e($lim) . '</p><div class="row"><button class="btn" type="submit">رفع ونشر</button>'; sites_copy_btn(sites_brand_css(), '🎨 نسخ ألوان الهوية');
+        if (function_exists('mother_layout_prompt')) sites_copy_btn(mother_layout_prompt(), '📋 نسخ برومت مطابقة ترتيب اللوحة الأم');
+        echo '</div><p class="muted hint">زر العودة العائم يُحقن تلقائياً في كل صفحة منشورة (يعود للموقع الأساسي، وللوحة التحكم في الصفحات الخاصة). لإخفائه في صفحة معيّنة أضف <code dir="ltr">&lt;meta name="yd-fab" content="off"&gt;</code> في رأسها.</p></form></div>';
 
         $q = trim((string)($_GET['q'] ?? ''));
         $pub = (string)($_GET['pub'] ?? '');

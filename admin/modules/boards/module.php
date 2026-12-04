@@ -40,19 +40,27 @@ function boards_all_tables(): array {
 function boards_prompt(array $b): string {
     $name = (string)($b['name'] ?? 'التطبيق');
     $type = boards_type_label($b);
+    $slug = trim((string)($b['slug'] ?? ''));
     $tables = boards_all_tables();
     $tablesTxt = $tables ? implode(', ', $tables) : '(جداول قاعدة البيانات الموحّدة — راجع ملف الخريطة المرفق)';
     $dev = trim((string)($b['developer_name'] ?? '')) !== '' ? (string)$b['developer_name'] : 'يوسف الحمزي';
-    $devMail = trim((string)($b['developer_email'] ?? '')) !== '' ? (string)$b['developer_email'] : '(بريد المطوّر)';
+    $devMail = trim((string)($b['developer_email'] ?? '')) !== '' ? (string)$b['developer_email'] : '(بريد المطوّر — يُطلَب منه ولا يُخمَّن)';
     $appId = (int)($b['id'] ?? 0);
+    $apiBase = site_origin() . '/api/v1/';
+    $panelUrl = $appId > 0 && function_exists('boards_panel_url') ? boards_panel_url($appId, 'overview') : '(يُعرف بعد الإنشاء)';
+    $repo = preg_match('#github\.com/([^/\s]+/[^/\s]+)#i', (string)($b['github_url'] ?? ''), $gm) ? $gm[1] : '(غير محدد — يُسأل المطوّر فقط إن كان التطبيق يتعامل مع GitHub)';
     $lines = [
-        'أنت موديل يعمل على مشروع/تطبيق واحد محدد. مهمتك: بناء لوحة تحكم (Admin Panel) لهذا التطبيق — أو إعادة بنائها بالكامل — بما يتوافق مع «لوحة الأم» (Mother Panel) الخاصة بالمطوّر، وباتباع التعليمات الصارمة التالية دون أي اجتهاد خارجها.',
+        'أنت موديل يعمل على مشروع/تطبيق واحد محدد. مهمتك: بناء لوحة تحكم (Admin Panel) لهذا التطبيق — أو إعادة بنائها بالكامل — بما يتوافق مع «اللوحة الأم» (Mother Panel) الخاصة بالمطوّر، وباتباع التعليمات الصارمة التالية دون أي اجتهاد خارجها.',
         '',
-        '■ بيانات التطبيق:',
+        '■ بيانات التطبيق (جاهزة — لا تسأل عنها):',
         '• اسم التطبيق: ' . $name,
         '• نوع التطبيق: ' . $type . ' (موبايل / سطح مكتب / الاثنين / بوت واتساب / إضافة متصفح / أخرى — التزم بهذا النوع فقط)',
         '• المطوّر: ' . $dev . ' — ' . $devMail,
         '• معرّف التطبيق في اللوحة الأم (app_id = boards.id): ' . ($appId > 0 ? (string)$appId : '(يُحدَّد عند الإنشاء)'),
+        '• slug اللوحة: ' . ($slug !== '' ? $slug : '(يُحدَّد عند الإنشاء)'),
+        '• عنوان API اللوحة الأم: ' . $apiBase,
+        '• رابط لوحة التطبيق داخل اللوحة الأم: ' . $panelUrl,
+        '• مستودع GitHub: ' . $repo,
         '',
         '■ البيئة التقنية (إلزامي):',
         '• اللوحة الأم PHP خالص على Hostinger — ليست WordPress. لا تستخدم أي إضافات/قوالب ووردبريس، ولا كوداً يتطلب ووردبريس.',
@@ -68,25 +76,49 @@ function boards_prompt(array $b): string {
         '   • الحسابات منفصلة لكل تطبيق: من يسجّل في تطبيق ليس له حساب في التطبيقات الأخرى تلقائياً؛ ينشئ حساباً جديداً في كل تطبيق، لكن بنفس البريد الإلكتروني المسموح به.',
         '   • حسابات الأدمن داخل التطبيق: إذا كان التطبيق يدير مستودعات أو حسابات كثيرة، فعيّن حقلاً is_admin في app_users (0/1). أي حساب أدمن مربوط تلقائياً بتوكن GitHub المركزي في اللوحة الأم، والحسابات العادية لا تصل إليه إطلاقاً.',
         '   • وحّد مدونات التطبيقات مع مدونة التعليقات في اللوحة: مدونة واحدة موحّدة هي آراء وتقييمات العملاء عن التطبيقات.',
-        '4) استخدم بوابة الـ API الحقيقية في اللوحة الأم (JSON فقط — لا HTML أبداً):',
-        '   • الأساس: /api/v1/ مع ترويسة X-App-Token (أو Authorization: Bearer) من اللوحة الأم، ونطاق app_id صارم في كل استعلام.',
-        '   • النقاط المطلوبة: status (حالة التطبيق + الإعدادات + التحديثات + التطبيقات الشقيقة) · auth/register · auth/login · auth/session · auth/logout · sync (دفع/سحب مع إصدار المزامنة وكشف التعارض) · releases/check (تحديث APK كامل + تحديثات فرعية عند التشغيل + min_version) · content (حزم المحتوى) · licenses/verify · licenses/activate · telemetry (تنزيل/تقييم/مقاييس) · control (نظرة عامة/مستخدمون/أجهزة/إصدارات/إعدادات/متطلبات).',
-        '   • كل استدعاء API يُسجَّل في audit_log و sync_log مع req_id فريد — لا تستدعِ قاعدة البيانات مباشرة من التطبيق.',
-        '',
-        '■ توكن GitHub (مهم جداً للتطبيقات التي تتعامل مع GitHub والمستودعات):',
-        '   • يوجد توكن GitHub واحد مركزي محفوظ في اللوحة الأم (الإعدادات ← GitHub)، ويُدار من المطوّر فقط. لا تُنشئ توكنك الخاص ولا تطلب من المستخدم إدخال PAT.',
-        '   • فعّل الخيار «هذا التطبيق يتعامل مع GitHub» في تبويب إعدادات لوحة التطبيق باللوحة الأم؛ حينها فقط يستطيع التطبيق استخدام التوكن.',
-        '   • جلب التوكن يتم من الخادم فقط: control?op=github_token مع رأس X-Session-Token لحساب أدمن (app_users.is_admin=1) ورأس X-App-Token للتطبيق — ويُرفض لأي حساب عادي أو جلسة منتهية.',
-        '   • لا تكتب التوكن في الكود، ولا في الـ APK، ولا في ملفات المستودع، ولا في سجلات التطبيق. خزّنه في الذاكرة/متغير بيئة على الخادم فقط، واستخدمه نيابةً عن المستخدم.',
-        '   • كل عمليات GitHub (الفروع، الالتزامات، المقارنة، الدمج، الإصدارات) تُنفَّذ من الخادم باسم حساب الأدمن، وتُسجَّل في اللوحة الأم.',
-        '   • المطوّر يستطيع نسخ التوكن في أي وقت من لوحة التحكم (الإعدادات ← GitHub، أو تبويب إعدادات لوحة التطبيق) عند الحاجة لاستخدامه في مكان آخر.',
-        '   • إدارة الإصدارات: انشر APK كاملاً (full) يُنزَّل داخل التطبيق مع دعم permissions_changed وإعادة طلب الصلاحيات، وحدّد min_version للتحديث الإجباري، وانشر تحديثات فرعية خفيفة (sub) بيانات فقط تُسحب عند تشغيل التطبيق.',
-        '5) أضف في التطبيق قسماً يعرض «التطبيقات الأخرى» الموجودة عند المطوّر (روابط/بطاقات للتطبيقات الشقيقة).',
+        '4) استخدم بوابة الـ API الحقيقية في اللوحة الأم (JSON فقط — لا HTML أبداً) وفق «عقد الـ API الفعلي» أدناه حرفياً؛ لا تخمّن أي حقل ولا مساراً.',
+        '5) أضف في التطبيق قسماً يعرض «التطبيقات الأخرى» الموجودة عند المطوّر (روابط/بطاقات للتطبيقات الشقيقة) من حقل sibling_apps.',
         '6) هذا البرومت مولّد حسب اسم التطبيق ونوعه (' . $name . ' — ' . $type . ')؛ لا تعمّم على تطبيقات أخرى.',
-        '7) ضع أيقونة/صورة التطبيق لتظهر في بطاقة عرض اللوحة في لوحة الأم.',
+        '7) ضع أيقونة/صورة التطبيق لتظهر في بطاقة عرض اللوحة في لوحة الأم — يكفي ذكر مسارها داخل الـ zip في بيانات التطبيق؛ اللوحة الأم تستخرجها تلقائياً.',
         '8) زامن لوحة إنشاء التراخيص للتطبيقات المدفوعة مع لوحة الأم (إنشاء/إلغاء/تفعيل ترخيص من مكان واحد).',
         '9) سجّل بيانات المطوّر (' . $dev . ') في التطبيق، وفي الكود: في بداية كل ملف ونهايته (تعليق توقيع المطوّر).',
         '10) اطلب صراحةً كل ما ينقصك: في ملف التسليم اذكر كل متطلب ناقص (صور، صوتيات، أيقونات، خطوط، فيديو، بيانات، مفاتيح/صلاحيات) مع المصدر والأولوية (critical/high/medium/low) والملاحظة — ستُسجَّل تلقائياً في تبويب «متطلبات التطبيقات» مرتبةً (الناقص أولاً ثم الأولوية) مع عدّاد نواقص لكل تطبيق.',
+        '',
+        '■ عقد الـ API الفعلي (استعمله كما هو):',
+        '• كل الطلبات إلى ' . $apiBase . ' بصيغة JSON فقط. الترويسات: X-App-Token: <توكن التطبيق> · X-Session-Token: <جلسة المستخدم> · X-Request-ID: <معرّف فريد لكل طلب> · Content-Type: application/json. الردود JSON فقط (application/json).',
+        '• شكل الخطأ دائماً: حالة HTTP 4xx/5xx مع {"ok":false,"req_id":"...","error":{"code":"...","message":"..."}}. أهم الرموز: missing_app_token · invalid_app_token · session_required · invalid_session · not_app_admin · scope_mismatch · rate_limited · app_archived · registration_closed · github_not_enabled. عامل أي ردّ ok:false كخطأ حتى لو كانت الحالة 200.',
+        '• بعد تدوير التوكن يبقى التوكن السابق صالحاً 15 دقيقة، وتظهر الترويسة X-Token-Stale: 1 والحقل token_stale=true في الردود؛ عندها استدعِ POST token/refresh فوراً ثم أعد الطلب مرة واحدة فقط.',
+        '• POST link — الجسم {"code":"ABCD-EFGH"} بلا توكن → {"ok":true,"app_token":"...","app_id":N,"app_slug":"...","app_name":"...","api_base":"...","token_hint":"...","grace":900}. الرمز يُستخدم مرة واحدة وينتهي بعد 15 دقيقة.',
+        '• POST token/refresh — بالتوكن الحالي (أو السابق خلال المهلة) → {"ok":true,"app_token":"...","app_id":N,"token_hint":"...","grace":900}.',
+        '• GET status → {"ok":true,"app":{app_id,app_name,slug,app_type,version,status,online_required,sync_enabled,developer_name,developer_url},"settings":{...},"updates":{min_version,force_update,full_update,sub_updates},"content_packs":[...],"sibling_apps":[{app_id,app_name,slug,app_type,summary,version,repo_url}]}.',
+        '• POST auth/register — {"email","password"(8 خانات فأكثر),"display_name"?,"device_uid"?,"device_name"?,"platform"?,"os_version"?,"app_version"?} → 201 {"ok":true,"session_token":"...","expires_at":...,"user":{id,email,display_name,is_admin,role},"sync_version":1,"sync_data":{},"rights":{...}}. يفشل بـ registration_closed إذا أُغلق التسجيل الذاتي من اللوحة الأم.',
+        '• POST auth/login — {"email","password"} → {"ok":true,"session_token":"...","expires_at":...,"user":{...},"sync_version":N,"sync_data":{...},"rights":{...},"settings":[...],"updates":{...}}.',
+        '• GET auth/session — تحقق من الجلسة (نفس حقول login). · POST auth/logout — مع X-Session-Token → {"ok":true,"logged_out":true}.',
+        '• GET rights — مع X-Session-Token → {"ok":true,"user":{...},"rights":{is_admin,role,account_status,online_required,sync_enabled,uses_github,min_version,app_status,registration_open,server_time},"settings":{...},"updates":{...}}. اقرأها عند كل تشغيل ولا تخزّنها محلياً.',
+        '• POST sync — الدفع {"action":"push","sync_data":{...},"base_version":N,"force"?:true} → {"ok":true,"sync_version":N+1,"synced_at":...}؛ السحب {"action":"pull"} → {"ok":true,"sync_version":N,"last_sync":...,"sync_data":{...},"devices":[...]}؛ التعارض 409 {"error":{"code":"sync_conflict"},"server_version":N,"server_data":{...}}.',
+        '• GET releases/check?version=&version_code=&sub_version=&pack_version= → {"ok":true,"min_version":"","force_update":false,"full_update":null|{...},"sub_updates":[...],"updated_packs":[...]}',
+        '• GET content[?pack_key=] → {"ok":true,"settings":{...},"content_packs":[{pack_key,title,kind,version,payload,file_url,sha256,updated}]}',
+        '• POST licenses/verify | licenses/activate — {"code":"LIC-...","holder"?,"device_uid"?} → {"ok":true,...}؛ بريد المالك يُخفّى (m••••@example.com) إلا لحساب المالك نفسه. الحدّ 60 محاولة كل 5 دقائق.',
+        '• POST telemetry — {"event":"ping|download|rating|review|metric","metric"?,"val"?,"rating"?,"body"?,"author"?} → {"ok":true,"recorded":"..."}',
+        '• GET control?op=overview — جلسة أي مستخدم → {"ok":true,"app_id":N,"counts":{users,active_sessions,devices,releases_full,releases_sub,content_packs,licenses,missing_reqs,downloads},"handoff_status":"..."}',
+        '• control?op=users → {"users":[{id,email,display_name,is_admin,status,sync_version,last_sync,created}]} · op=user_status (POST {"user_id","status":"active|suspended"}) · op=devices → {"devices":[...]} · op=releases → {"releases":[...]} · op=save_settings (POST {"settings":{key:value}}) · op=requirements → {"requirements":[...]} · op=token_status → {token_hint,rotated_at,previous_valid_until,stale,refresh_endpoint} — كلها تتطلب جلسة حساب أدمن داخل التطبيق (is_admin=1) وإلا 403 not_app_admin.',
+        '• كل استدعاء API يُسجَّل في audit_log و sync_log مع req_id فريد — لا تستدعِ قاعدة البيانات مباشرة من التطبيق.',
+        '',
+        '■ توكن GitHub (مهم جداً للتطبيقات التي تتعامل مع GitHub والمستودعات):',
+        '   • يوجد توكن GitHub واحد مركزي محفوظ في اللوحة الأم (الإعدادات ← GitHub)، ويُدار من المطوّر فقط. لا تُنشئ توكنك الخاص ولا تطلب من المستخدم إدخال PAT.',
+        '   • فعّل الخيار «هذا التطبيق يتعامل مع GitHub» في تبويب إعدادات لوحة التطبيق باللوحة الأم؛ حينها فقط يستطيع التطبيق استخدام التوكن (وإلا 403 github_not_enabled).',
+        '   • لوحات تعمل على الخادم فقط: يمكنها جلب التوكن عبر GET control?op=github_token مع X-Session-Token لحساب أدمن (app_users.is_admin=1) و X-App-Token — ويُرفض لأي حساب عادي أو جلسة منتهية. استعمله في الخادم فقط (في الذاكرة) ولا تُرسله إلى المتصفح.',
+        '   • تطبيقات سطح المكتب والموبايل: ممنوع منعاً باتاً طلب control?op=github_token أو استلام التوكن الخام. كل عمليات GitHub تُنفَّذ على الخادم (اللوحة الأم) نيابةً عن المستخدم.',
+        '   • لا تكتب التوكن في الكود، ولا في الـ APK، ولا في ملفات المستودع، ولا في سجلات التطبيق.',
+        '   • كل عمليات GitHub (الفروع، الالتزامات، المقارنة، الدمج، الإصدارات) تُنفَّذ من الخادم باسم حساب الأدمن، وتُسجَّل في اللوحة الأم.',
+        '   • المطوّر يستطيع نسخ التوكن في أي وقت من لوحة التحكم (الإعدادات ← GitHub، أو تبويب إعدادات لوحة التطبيق) عند الحاجة لاستخدامه في مكان آخر.',
+        '   • إدارة الإصدارات: انشر APK كاملاً (full) يُنزَّل داخل التطبيق مع دعم permissions_changed وإعادة طلب الصلاحيات، وحدّد min_version للتحديث الإجباري، وانشر تحديثات فرعية خفيفة (sub) بيانات فقط تُسحب عند تشغيل التطبيق.',
+        '',
+        '■ ربط التوكن والصلاحيات (تزامن تلقائي — لا إدخال يدوي):',
+        '• لا تضع توكن التطبيق في الكود ولا تطلبه من المستخدم. اربط اللوحة مرة واحدة برمز ربط قصير: اللوحة الأم ← لوحات الإدارة ← لوحة التطبيق ← تبويب «الإعدادات» ← «توليد رمز ربط» ثم POST /api/v1/link مع {"code":"ABCD-EFGH"} يعيد app_token. خزّنه في خزنة نظام التشغيل (أو على الخادم) لا في ملف إعدادات نصّي.',
+        '• لا تكتب app_id ثابتاً في الكود: خذه من ردّ الربط (app_id) واحفظه مع الإعدادات.',
+        '• الصلاحيات (is_admin، online_required، sync_enabled، min_version، الإعدادات، التحديثات) تُقرأ من GET /api/v1/rights عند كل تشغيل — لا تخزّنها محلياً ولا تعتمد على ردّ تسجيل الدخول فقط.',
+        '• جلسة المستخدم (session_token) في الذاكرة فقط، وتُحذف عند تسجيل الخروج.',
         '',
         '■ ملف التسليم الإلزامي (بوابة الاكتمال):',
         '• يجب أن تُنتج ملفاً باسم MOTHER_PANEL_HANDOFF.md موجّهاً إلى موديل اللوحة الأم، داخل الـ zip، يتضمن:',
@@ -98,11 +130,30 @@ function boards_prompt(array $b): string {
         '   - خطوات التحقق (Verify) التي نفّذتها بنفسك.',
         '• لا يُعلَن اكتمال تثبيت التطبيق أبداً قبل أن تقرأ اللوحة الأم هذا الملف وتنفّذ بنوده وتسجّل النتيجة. أي توكن/كلمة مرور/بيانات حساسة لا تُضمَّن نصاً — تُطلَب من المطوّر.',
         '',
+        '■ الحد الأدنى للتسليم (كل ما زاد اختياري):',
+        '• ملف zip واحد فيه ملفات اللوحة + MOTHER_PANEL_HANDOFF.md + MOTHER_PANEL_MAP.json. هذا كل ما يلزم لقبول اللوحة.',
+        '• اختياري لكنه يُغني عن أي كتابة يدوية: mother_panel/APP_METADATA.json (أو model_data.json) — تُقرأ منه تلقائياً: name · description · tags · search_terms · version · type · developer.name · developer.email · icon (مسار الأيقونة داخل الـ zip) · slug. و plan.json (خطة التثبيت).',
+        '• اللوحة الأم تقرأ من الـ zip تلقائياً: عدد الملفات، الخريطة وبصمات SHA-256، ملف التسليم ومتطلباته وإعداداته، بيانات التطبيق، والأيقونة — لا تطلب من المستخدم كتابة أو لصق أي حقل، ولا تسأله عن مسار الملف.',
+        '',
+        mother_zip_delivery_prompt($slug, $repo !== '' && !str_starts_with($repo, '(') ? $repo : ''),
+        '',
+        '■ ترتيب اللوحة وسهولة العرض (مطابقة اللوحة الأم — إلزامي):',
+        '• رتّب تبويبات اللوحة الفرعية بنفس ترتيب اللوحة الأم: نظرة عامة ← المستخدمون ← الأجهزة ← الإصدارات والتحديثات ← المحتوى والإعدادات ← الـ API ← التراخيص ← المتطلبات ← ملف التسليم ← الإعدادات.',
+        '• نفس سهولة العرض: بطاقات KPI أعلى الصفحة، جداول تُمرَّر أفقياً على الهاتف، زر أساسي واحد لكل إجراء، RTL، خط Cairo، ألوان الهوية (--accent #0d9488 · --accent2 #0284c7)، وضع داكن، تصميم mobile-first من 360px بلا أي خروج عن عرض الشاشة.',
+        '• لا تكرّر ما تعرضه اللوحة الأم، ولا تعرض بيانات تطبيق آخر (نطاق app_id فقط).',
+        '',
         '■ المخرجات المطلوبة:',
         '• ملفات اللوحة كاملة + ملف الخريطة (MAP) + ملف بيانات التطبيق (اسم، وصف، تاجات، علامات بحث، إصدار، أيقونة، توثيق) يعبّئه الموديل، ويراجعه المطوّر فقط + ملف MOTHER_PANEL_HANDOFF.md.',
         '• تأكيد كتابي باكتمال التثبيت بعد التحقق من الخريطة وقراءة ملف التسليم وتنفيذ بنوده.',
         '• لا تُنشئ بذرة/بيانات تجريبية للوحة الأم ولا تُدرج التطبيق مسبقاً في قاعدة بياناتها: اللوحة الأم تُنشئ السجل عند رفع الـ zip فقط، ولوحة التطبيق هذه يبنيها هذا الموديل ويُحدّثها المطوّر ويرفعها بنفسه.',
         '• لا تغيّر أي ملف خارج نطاق هذه اللوحة، ولا تنشئ جداول مكرّرة، ولا تخترع توكنات أو بيانات استضافة.',
+        '',
+        '■ تعريف الاكتمال (تحقق منه بنفسك قبل التسليم):',
+        '1) كل ملف في الخريطة موجود داخل الـ zip وبصمته SHA-256 مطابقة، وترتيب الخريطة = ترتيب ملفات الـ zip.',
+        '2) لا يوجد أي توكن/كلمة مرور/مفتاح داخل الـ zip (ولا .env ولا مجلد .git).',
+        '3) شغّلت اختباراتك (أو فحصاً مكافئاً) وذكرت النتيجة في ملف التسليم.',
+        '4) ملف التسليم يحتوي كتلة JSON للمتطلبات والإعدادات، وقسم «خطوات التحقق».',
+        '5) في ردّك النهائي اذكر ما تحققت منه فعلاً، وما بقي ناقصاً، وأي قرار يحتاجه المطوّر — بلا ادعاء اكتمال غير مُتحقق منه.',
     ];
     return implode("\n", $lines);
 }
@@ -135,6 +186,345 @@ function boards_copy_btn(string $text, string $label): void {
     echo '<button type="button" class="btn ghost sm" data-copy="' . e($text) . '">' . e($label) . '</button>';
 }
 
+/** First usable value in the model data for the given candidate keys (dotted keys reach nested objects; a list becomes a comma-separated string). */
+function boards_model_value(array $j, array $keys) {
+    foreach ($keys as $k) {
+        $v = $j;
+        foreach (explode('.', $k) as $part) {
+            if (!is_array($v) || !array_key_exists($part, $v)) { $v = null; break; }
+            $v = $v[$part];
+        }
+        if (is_array($v)) {
+            $flat = [];
+            foreach ($v as $item) if (is_scalar($item) && trim((string)$item) !== '') $flat[] = trim((string)$item);
+            if (!$flat) continue;
+            $v = implode(', ', $flat);
+        }
+        if (is_scalar($v) && trim((string)$v) !== '') return $v;
+    }
+    return null;
+}
+/** App type from the model data → [app_type, app_type_custom]. An unknown word becomes "other" plus the word itself. */
+function boards_model_type(array $j): array {
+    $raw = boards_model_value($j, ['app_type', 'type', 'platform']);
+    if ($raw === null) return ['', ''];
+    $t = str_replace([' ', '-'], '_', strtolower(trim((string)$raw)));
+    if (isset(BOARDS_TYPES[$t])) return [$t, ''];
+    $syn = [
+        'mobile' => ['android', 'ios', 'phone', 'apk', 'flutter', 'react_native', 'kotlin', 'swift'],
+        'desktop' => ['windows', 'pc', 'electron', 'pywebview', 'macos', 'linux', 'exe'],
+        'both' => ['all', 'mobile_and_desktop', 'android_windows', 'cross_platform'],
+        'whatsapp_bot' => ['whatsapp', 'bot', 'whatsappbot'],
+        'browser_extension' => ['extension', 'chrome', 'firefox', 'addon', 'add_on'],
+    ];
+    foreach ($syn as $type => $words) if (in_array($t, $words, true)) return [$type, ''];
+    return ['other', mb_substr(trim((string)$raw), 0, 100)];
+}
+/** Map model_data JSON onto board columns. $overwrite=false fills only the empty fields (auto-detect). Returns the changed columns. */
+function boards_apply_model_json(int $id, string $raw, bool $overwrite = true): array {
+    $j = json_decode($raw, true);
+    if (!is_array($j)) return [];
+    $b = row('SELECT * FROM boards WHERE id=?', [$id]);
+    if (!$b) return [];
+    // Every column accepts the common spellings, so a panel that ships app metadata instead of model_data.json still fills the card.
+    $map = [
+        'name' => ['name', 'app_name', 'title'],
+        'description' => ['description', 'summary', 'short_description'],
+        'tags' => ['tags', 'keywords'],
+        'search_tags' => ['search_tags', 'search_terms'],
+        'app_version' => ['app_version', 'version', 'app.version'],
+        'github_url' => ['github_url', 'repository_url', 'repo_url', 'repository'],
+        'users_count' => ['users_count'], 'downloads_count' => ['downloads_count'],
+        'licenses_count' => ['licenses_count'], 'revenue_num' => ['revenue_num'],
+        'rating' => ['rating', 'stars'],
+        'developer_name' => ['developer_name', 'developer.name', 'developer', 'author'],
+        'developer_email' => ['developer_email', 'developer.email', 'contact_email'],
+    ];
+    $num = ['users_count', 'downloads_count', 'licenses_count', 'revenue_num'];
+    $d = []; $changed = [];
+    foreach ($map as $col => $keys) {
+        $found = boards_model_value($j, $keys);
+        if ($found === null) continue;
+        if ($col === 'github_url') {
+            $u = trim((string)$found);
+            if (preg_match('#^[\w.-]+/[\w.-]+$#', $u)) $u = 'https://github.com/' . $u;      // owner/repo shorthand
+            if (!preg_match('#^https?://#i', $u)) continue;
+            $found = $u;
+        }
+        $v = in_array($col, $num, true) ? (int)$found : mb_substr((string)$found, 0, 500);
+        $cur = (string)($b[$col] ?? '');
+        if (!$overwrite && trim($cur) !== '' && $cur !== '0') continue;
+        if ($cur === (string)$v) continue;
+        $d[$col] = $v; $changed[] = $col;
+    }
+    // The type is only guessed while the card has none (or it was left on "other").
+    [$type, $custom] = boards_model_type($j);
+    $curType = (string)($b['app_type'] ?? '');
+    if ($type !== '' && $curType !== $type && ($overwrite || $curType === '' || $curType === 'other')) {
+        $d['app_type'] = $type; $changed[] = 'app_type';
+        if ($type === 'other' && $custom !== '') $d['app_type_custom'] = $custom;
+    }
+    if ($d) { $d['updated'] = time(); upd('boards', $d, 'id=?', [$id]); }
+    return $changed;
+}
+/** Largest PNG embedded in a Windows .ico file (modern icons store PNG data) → raw PNG bytes, or null. */
+function boards_ico_png(string $data): ?string {
+    if (strlen($data) < 22 || substr($data, 0, 4) !== "\x00\x00\x01\x00") return null;
+    $n = (int)(unpack('v', substr($data, 4, 2))[1] ?? 0);
+    if ($n < 1 || $n > 64) return null;
+    $best = null; $bestArea = 0;
+    for ($i = 0; $i < $n; $i++) {
+        $e = substr($data, 6 + 16 * $i, 16);
+        if (strlen($e) < 16) break;
+        $w = ord($e[0]) ?: 256; $h = ord($e[1]) ?: 256;
+        $size = (int)(unpack('V', substr($e, 8, 4))[1] ?? 0);
+        $off = (int)(unpack('V', substr($e, 12, 4))[1] ?? 0);
+        if ($size < 8 || $off < 0 || $off + $size > strlen($data)) continue;
+        if (substr($data, $off, 8) !== "\x89PNG\r\n\x1a\n") continue;      // BMP-only entries are skipped
+        if ($w * $h > $bestArea) { $bestArea = $w * $h; $best = substr($data, $off, $size); }
+    }
+    return $best;
+}
+/** Saves raw PNG bytes as a transparent PNG icon (max 512px) in the uploads folder → file name, or null. */
+function boards_save_icon_png(string $data): ?string {
+    if (!function_exists('imagecreatefromstring') || $data === '' || strlen($data) > 5 * 1048576) return null;
+    if (!str_starts_with($data, "\x89PNG\r\n\x1a\n")) return null;
+    $img = @imagecreatefromstring($data);
+    if (!$img) return null;
+    $w = imagesx($img); $h = imagesy($img);
+    if ($w < 1 || $h < 1) { imagedestroy($img); return null; }
+    if ($w > 512 || $h > 512) {
+        $k = 512 / max($w, $h);
+        $nw = max(1, (int)round($w * $k)); $nh = max(1, (int)round($h * $k));
+        $r = imagecreatetruecolor($nw, $nh);
+        imagealphablending($r, false); imagesavealpha($r, true);
+        imagecopyresampled($r, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        imagedestroy($img); $img = $r;
+    } else {
+        imagealphablending($img, false); imagesavealpha($img, true);
+    }
+    if (!is_dir(upload_dir())) @mkdir(upload_dir(), 0755, true);
+    $name = bin2hex(random_bytes(16)) . '.png';
+    $ok = @imagepng($img, upload_dir() . $name, 6);
+    imagedestroy($img);
+    return $ok ? $name : null;
+}
+/**
+ * Best-effort icon import from the panel zip (needs ZipArchive + GD). Tries the paths named in the model data in
+ * this order: icon.application, icon.ui, icon, icon_path, logo, image.
+ *   PNG      → stored as a transparent PNG (boards_save_icon_png)
+ *   .ico     → read through its largest embedded PNG
+ *   JPEG/WebP→ handle_image_upload()
+ *   anything else (SVG …) is skipped and explained in $why — never stored, because an SVG upload can carry scripts.
+ */
+function boards_icon_from_zip(string $zipPath, array $j, ?string &$why = null): ?string {
+    $why = null;
+    if (!class_exists('ZipArchive')) return null;
+    $cands = [];
+    foreach (['icon.application', 'icon.ui', 'icon', 'icon_path', 'logo', 'image'] as $k) {
+        $v = boards_model_value($j, [$k]);
+        if (is_string($v) && trim($v) !== '') $cands[] = trim($v);
+    }
+    if (!$cands) return null;
+    $z = new ZipArchive();
+    if ($z->open($zipPath) !== true) return null;
+    try {
+        $seen = [];
+        foreach ($cands as $c) {
+            $c = ltrim(str_replace('\\', '/', $c), '/');
+            if ($c === '' || str_contains($c, '..')) continue;
+            $idx = $z->locateName($c, ZipArchive::FL_NOCASE);
+            if ($idx === false) continue;
+            $name = (string)$z->getNameIndex($idx);
+            if (isset($seen[$name])) continue;
+            $seen[$name] = true;
+            $st = $z->statIndex($idx);
+            if (!$st || (int)$st['size'] <= 0 || (int)$st['size'] > 5 * 1048576) continue;
+            $data = (string)$z->getFromIndex($idx);
+            $saved = null;
+            if (str_starts_with($data, "\x89PNG\r\n\x1a\n")) {
+                $saved = boards_save_icon_png($data);
+            } elseif (substr($data, 0, 4) === "\x00\x00\x01\x00" && ($png = boards_ico_png($data))) {
+                $saved = boards_save_icon_png($png);
+            } elseif (function_exists('handle_image_upload')) {
+                $tmp = tempnam(sys_get_temp_dir(), 'bicon');
+                if ($tmp !== false) {
+                    try { file_put_contents($tmp, $data); $saved = handle_image_upload(['tmp_name' => $tmp, 'size' => strlen($data), 'error' => UPLOAD_ERR_OK], 512); }
+                    finally { @unlink($tmp); }
+                }
+            }
+            if ($saved) return $saved;
+            $why = 'الأيقونة «' . $name . '» بصيغة لا تُستورد تلقائياً — ارفع أيقونة PNG من تبويب البطاقة.';
+        }
+    } finally { $z->close(); }
+    return null;
+}
+
+/**
+ * Auto-detect everything that can be read from the panel files — the user never types or pastes anything:
+ * the panel zip (or the single other zip in the board folder), loose handoff/map/model/plan files next to it,
+ * and the file inventory. Fills handoff_md / panel_map / model_data / panel_plan / panel_files_json.
+ */
+function boards_autodetect(int $boardId): array {
+    $b = row('SELECT * FROM boards WHERE id=?', [$boardId]);
+    if (!$b) return ['ok' => false, 'msg' => 'اللوحة غير موجودة.', 'found' => [], 'changed' => []];
+    try { mother_ensure_boards_columns(); } catch (Throwable $e) {}
+    $dir = boards_board_dir((string)$b['slug']);
+    $found = ['handoff_md' => '', 'panel_map' => '', 'model_data' => '', 'plan' => '', 'files' => [], 'sources' => [], 'zip' => ''];
+    $notes = [];
+
+    // 1) loose files dropped next to the zip (FTP / Git): handoff, map, model data, plan
+    $loose = [
+        'handoff_md' => ['mother_panel_handoff.md', 'handoff.md'],
+        'panel_map'  => ['mother_panel_map.json', 'map.json', 'panel_map.json', 'mother-panel.json', 'mother_panel.json'],
+        'model_data' => ['model_data.json', 'app_data.json', 'app_metadata.json', 'panel_data.json'],
+        'plan'       => ['plan.json', 'install_plan.json', 'mother_panel_plan.json', 'plan.md'],
+    ];
+    if (is_dir($dir)) {
+        foreach (scandir($dir) ?: [] as $fn) {
+            if ($fn === '.' || $fn === '..' || !is_file($dir . '/' . $fn)) continue;
+            $lower = strtolower($fn);
+            foreach ($loose as $key => $names) {
+                if (!in_array($lower, $names, true)) continue;
+                $raw = (string)@file_get_contents($dir . '/' . $fn);
+                if ($raw !== '' && strlen($raw) <= 2 * 1048576) { $found[$key] = trim($raw); $found['sources'][$key] = $fn; }
+                break;
+            }
+        }
+    }
+
+    // 2) the panel zip: panel.zip, or the single other zip in the folder when panel.zip is missing
+    $zip = boards_panel_path((string)$b['slug']);
+    if (!is_file($zip) && is_dir($dir)) {
+        $zips = array_values(array_filter(scandir($dir) ?: [], fn($fn) => $fn !== '.' && $fn !== '..' && strtolower((string)pathinfo($fn, PATHINFO_EXTENSION)) === 'zip' && is_file($dir . '/' . $fn)));
+        if (count($zips) === 1 && @copy($dir . '/' . $zips[0], $zip)) $notes[] = 'اُعتمد ملف ' . $zips[0] . ' كملف اللوحة.';
+    }
+    if (is_file($zip)) {
+        $found['zip'] = basename($zip);
+        $ex = handoff_extract_from_zip($zip);
+        foreach (['handoff_md', 'panel_map', 'model_data', 'plan'] as $k) {
+            if ($found[$k] === '' && ($ex[$k] ?? '') !== '') {
+                $found[$k] = $ex[$k];
+                $found['sources'][$k] = $found['zip'] . ' → ' . ($ex['sources'][$k] ?? '');
+            }
+        }
+        $found['files'] = $ex['files'] ?? [];
+    }
+
+    // 3) store what changed (an empty detection never wipes a value that is already saved)
+    $upd = []; $changed = [];
+    foreach (['handoff_md' => 'handoff_md', 'panel_map' => 'panel_map', 'model_data' => 'model_data', 'plan' => 'panel_plan'] as $k => $col) {
+        if ($found[$k] === '' || $found[$k] === (string)($b[$col] ?? '')) continue;
+        $upd[$col] = $found[$k]; $changed[] = $col;
+    }
+    if ($found['files']) {
+        $json = json_encode($found['files'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json !== (string)($b['panel_files_json'] ?? '')) { $upd['panel_files_json'] = $json; $changed[] = 'panel_files_json'; }
+    }
+    if (is_file($zip)) {
+        $n = count($found['files']); $size = (int)filesize($zip);
+        if ($n > 0 && (int)($b['panel_files_count'] ?? 0) !== $n) { $upd['panel_files_count'] = $n; $changed[] = 'panel_files_count'; }
+        if ($size > 0 && (int)($b['panel_zip_size'] ?? 0) !== $size) { $upd['panel_zip_size'] = $size; $changed[] = 'panel_zip_size'; }
+        if (empty($b['panel_zip_name'])) { $upd['panel_zip_name'] = basename($zip); $changed[] = 'panel_zip_name'; }
+    }
+    $upd['panel_detected_at'] = time();
+    try { upd('boards', $upd, 'id=?', [$boardId]); } catch (Throwable $e) { $notes[] = 'تعذّر حفظ نتائج الكشف: ' . $e->getMessage(); }
+
+    // 4) model data fills the empty card fields automatically
+    if ($found['model_data'] !== '') {
+        try {
+            $cols = boards_apply_model_json($boardId, $found['model_data'], false);
+            if ($cols) { $changed[] = 'model_fields'; $notes[] = 'عُبّئت الحقول الفارغة من بيانات الموديل: ' . implode('، ', $cols) . '.'; }
+        } catch (Throwable $e) {}
+        // 5) the icon is taken from the zip as well (best effort: an unsupported format is simply skipped)
+        if (empty($b['icon']) && is_file($zip)) {
+            try {
+                $iconWhy = null;
+                $icon = boards_icon_from_zip($zip, json_decode($found['model_data'], true) ?: [], $iconWhy);
+                if ($icon) { upd('boards', ['icon' => $icon, 'updated' => time()], 'id=?', [$boardId]); $changed[] = 'icon'; $notes[] = 'استُخرجت أيقونة التطبيق من الملف.'; }
+                elseif ($iconWhy) $notes[] = $iconWhy;
+            } catch (Throwable $e) {}
+        }
+    }
+
+    $parts = [];
+    foreach (['handoff_md' => 'ملف التسليم', 'panel_map' => 'الخريطة', 'model_data' => 'بيانات الموديل', 'plan' => 'الخطة'] as $k => $lab) {
+        if ($found[$k] !== '') $parts[] = $lab;
+    }
+    if ($found['files']) $parts[] = count($found['files']) . ' ملف';
+    $msg = $parts ? 'كُشفت تلقائياً: ' . implode(' · ', $parts) . '.' : 'لم يُعثر على ملف لوحة أو ملفات تسليم (handoff / map / model / plan) في ' . $dir . '.';
+    if ($notes) $msg .= ' ' . implode(' ', $notes);
+    return ['ok' => $parts !== [], 'msg' => $msg, 'found' => $found, 'changed' => $changed];
+}
+
+/** Deep install verification: zip present, file inventory, map JSON, SHA-256 fingerprints of the map, delivery files. */
+function boards_verify_report(int $boardId): array {
+    $b = row('SELECT * FROM boards WHERE id=?', [$boardId]);
+    if (!$b) return ['ok' => false, 'lines' => ['✗ اللوحة غير موجودة.']];
+    $zip = boards_panel_path((string)$b['slug']);
+    if (!is_file($zip)) return ['ok' => false, 'lines' => ['✗ ملف اللوحة (panel.zip) غير مرفوع.']];
+    $lines = ['✓ ملف اللوحة موجود (' . fmt_size((int)filesize($zip)) . ').'];
+    $ok = true;
+    $ex = handoff_extract_from_zip($zip);
+    $n = count($ex['files']);
+    $lines[] = ($n > 0 ? '✓ ' : '✗ ') . 'عدد الملفات داخل الـ zip: ' . $n . '.';
+    if ($n === 0) $ok = false;
+
+    $mapRaw = trim((string)($b['panel_map'] ?? ''));
+    $map = $mapRaw !== '' ? json_decode($mapRaw, true) : null;
+    if ($mapRaw === '') {
+        $lines[] = '⚠ الخريطة غير موجودة — أضف MOTHER_PANEL_MAP.json أو map.json داخل الـ zip.';
+    } elseif (!is_array($map)) {
+        $ok = false; $lines[] = '✗ الخريطة ليست JSON صالحاً.';
+    } else {
+        $lines[] = '✓ الخريطة JSON صالح.';
+        $order = $map['install_order'] ?? $map['files'] ?? [];
+        if (is_array($order) && $order && class_exists('ZipArchive')) {
+            $z = new ZipArchive();
+            if ($z->open($zip) === true) {
+                $checked = 0; $bad = 0; $missing = 0;
+                foreach ($order as $it) {
+                    if (!is_array($it)) continue;
+                    $p = (string)($it['path'] ?? '');
+                    if ($p === '' || !empty($it['self_reference'])) continue;
+                    $idx = $z->locateName($p, ZipArchive::FL_NOCASE);
+                    if ($idx === false) { $missing++; continue; }
+                    $want = strtolower(trim((string)($it['sha256'] ?? '')));
+                    if ($want === '') continue;
+                    $checked++;
+                    if (!hash_equals($want, hash('sha256', (string)$z->getFromIndex($idx)))) $bad++;
+                }
+                $z->close();
+                if ($missing) { $ok = false; $lines[] = '✗ ' . $missing . ' ملفاً في الخريطة غير موجود داخل الـ zip.'; }
+                if ($checked) {
+                    $lines[] = ($bad ? '✗ ' : '✓ ') . 'بصمات SHA-256: فُحص ' . $checked . ' ملف' . ($bad ? ' — ' . $bad . ' غير مطابق!' : ' — كلها مطابقة.');
+                    if ($bad) $ok = false;
+                }
+                if (!$missing && !$bad) $lines[] = '✓ ملفات الخريطة موجودة داخل الـ zip.';
+            }
+        }
+    }
+    foreach (['handoff_md' => 'ملف التسليم MOTHER_PANEL_HANDOFF.md', 'model_data' => 'بيانات الموديل', 'panel_plan' => 'خطة التثبيت'] as $col => $lab) {
+        $has = trim((string)($b[$col] ?? '')) !== '';
+        $lines[] = ($has ? '✓ ' : '⚠ ') . $lab . ($has ? ' مكتشف.' : ' غير موجود.');
+    }
+    return ['ok' => $ok, 'lines' => $lines];
+}
+
+/** Short status line of what the auto-detection found (for the data page). */
+function boards_detect_summary(array $b): string {
+    $files = json_decode((string)($b['panel_files_json'] ?? ''), true);
+    $chips = [];
+    $chips[] = '<span class="chip ' . (!empty($b['panel_zip_name']) ? 'ok' : 'bad') . '">ملف اللوحة: ' . (!empty($b['panel_zip_name']) ? e((string)$b['panel_zip_name']) : 'غير مرفوع') . '</span>';
+    $chips[] = '<span class="chip ' . (is_array($files) && $files ? 'ok' : '') . '">' . (is_array($files) ? count($files) : 0) . ' ملف مكتشف</span>';
+    foreach (['panel_map' => 'الخريطة', 'model_data' => 'بيانات الموديل', 'panel_plan' => 'الخطة', 'handoff_md' => 'ملف التسليم'] as $col => $lab) {
+        $has = trim((string)($b[$col] ?? '')) !== '';
+        $chips[] = '<span class="chip ' . ($has ? 'ok' : 'warn') . '">' . $lab . ($has ? ' ✓' : ' —') . '</span>';
+    }
+    if (!empty($b['panel_detected_at'])) $chips[] = '<span class="chip">آخر كشف: ' . e(fmt_date($b['panel_detected_at'])) . '</span>';
+    return '<div class="row" style="gap:6px">' . implode('', $chips) . '</div>';
+}
+
 return [
     'title' => ['ar' => 'لوحات الإدارة', 'en' => 'Admin boards'], 'icon' => '▦', 'group' => 'app', 'order' => 15, 'version' => 2,
     'schema' => fn(array $T) => [
@@ -164,13 +554,55 @@ return [
     'actions' => [
         'create_board' => function (): void {
             $name = mb_substr(P('name'), 0, 190);
-            if ($name === '') { flash('اسم المشروع مطلوب.', false); adm_back('boards'); }
-            $type = array_key_exists(P('app_type'), BOARDS_TYPES) ? P('app_type') : 'other';
-            $id = ins('boards', ['slug' => unique_slug('boards', slugify($name)), 'name' => $name, 'app_type' => $type,
-                'app_type_custom' => mb_substr(P('app_type_custom'), 0, 100), 'status' => 'draft', 'created' => time(), 'updated' => time()]);
+            $picked = array_key_exists(P('app_type'), BOARDS_TYPES) ? P('app_type') : '';
+            $type = $picked !== '' ? $picked : 'other';
+            $custom = mb_substr(P('app_type_custom'), 0, 100);
+            $f = $_FILES['panel_file'] ?? null;
+            $hasZip = is_array($f) && (int)($f['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && trim((string)($f['name'] ?? '')) !== '';
+            $meta = [];
+            if ($hasZip) {
+                // The zip is read before the card exists, so the name, type and slug come from it and nothing has to be typed.
+                try { $meta = json_decode((string)(handoff_extract_from_zip((string)$f['tmp_name'])['model_data'] ?? ''), true); } catch (Throwable $e) { $meta = null; }
+                if (!is_array($meta)) $meta = [];
+                if ($name === '') {
+                    $fromMeta = boards_model_value($meta, ['name', 'app_name', 'title']);
+                    $name = mb_substr((string)($fromMeta ?: pathinfo((string)$f['name'], PATHINFO_FILENAME)), 0, 190);
+                }
+                if ($picked === '' || $picked === 'other') {
+                    [$mt, $mc] = boards_model_type($meta);
+                    if ($mt !== '') { $type = $mt; if ($mt === 'other' && $custom === '') $custom = $mc; }
+                }
+            }
+            if ($name === '') { flash('اسم المشروع مطلوب — أو ارفع ملف اللوحة ليُؤخذ الاسم منه.', false); adm_back('boards'); }
+            $slug = unique_slug('boards', slugify((string)(boards_model_value($meta, ['slug']) ?: $name)));
+            $id = ins('boards', ['slug' => $slug, 'name' => $name, 'app_type' => $type,
+                'app_type_custom' => $custom, 'status' => 'draft', 'created' => time(), 'updated' => time()]);
             audit('board_create', (string)$id);
-            flash('أُنشئت بطاقة اللوحة. انسخ البرومت وأرسله للموديل، ثم أسقط ملف اللوحة المضغوط.');
-            adm_back('boards', ['prompt' => $id]);
+            if (!$hasZip) {
+                flash('أُنشئت بطاقة اللوحة. انسخ البرومت وأرسله للموديل، ثم أسقط ملف اللوحة المضغوط.');
+                adm_back('boards', ['prompt' => $id]);
+            }
+            try {
+                [$n, $size] = boards_store_panel_zip($f, $slug);
+                $zname = mb_substr((string)$f['name'], 0, 255);
+                upd('boards', ['panel_zip_name' => $zname, 'panel_zip_size' => $size, 'panel_files_count' => $n, 'updated' => time()], 'id=?', [$id]);
+                ins('board_files', ['board_id' => $id, 'kind' => 'panel_zip', 'name' => $zname, 'size' => $size, 'path' => 'panel.zip', 'created' => time()]);
+                audit('board_panel_upload', (string)$id);
+                $det = boards_autodetect($id);
+                audit('board_autodetect', (string)$id . ' ' . $det['msg']);
+                $rep = boards_verify_report($id);
+                audit('board_verify', 'التحقق من التثبيت — ' . implode(' · ', $rep['lines']));
+                if ($rep['ok']) upd('boards', ['status' => 'ready', 'updated' => time()], 'id=?', [$id]);   // verified package → no manual status change needed
+                $b = row('SELECT * FROM boards WHERE id=?', [$id]);
+                // The handoff gate is never skipped: the file is there, but its items still have to be executed once.
+                $next = ((string)($b['handoff_status'] ?? 'pending') !== 'verified' && trim((string)($b['handoff_md'] ?? '')) !== '')
+                    ? ' الخطوة التالية: تبويب «ملف التسليم» ← تنفيذ البنود (بوابة التسليم).' : '';
+                flash('أُنشئت لوحة «' . $b['name'] . '» من الملف (' . $n . ' ملفاً، ' . fmt_size($size) . '). ' . $det['msg'] . ' التحقق: ' . implode(' · ', $rep['lines']) . $next, $rep['ok']);
+                adm_back('boards', ['panel' => $id, 'tab' => 'overview']);
+            } catch (Throwable $e) {
+                flash('أُنشئت البطاقة لكن فشل رفع الملف: ' . $e->getMessage(), false);
+                adm_back('boards', ['prompt' => $id]);
+            }
         },
         'save_board' => function (): void {
             $id = PN('id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
@@ -185,7 +617,7 @@ return [
                 'licenses_count' => PN('licenses_count'), 'revenue_num' => PN('revenue_num'), 'rating' => mb_substr(P('rating'), 0, 10),
                 'panel_map' => P('panel_map'), 'model_data' => P('model_data'),
                 'developer_name' => mb_substr(P('developer_name'), 0, 190), 'developer_email' => mb_substr(P('developer_email'), 0, 190),
-                'developer_notes' => P('developer_notes'), 'updated' => time()];
+                'developer_notes' => P('developer_notes'), 'public_app_id' => PN('public_app_id') ?: null, 'updated' => time()];
             if (!empty($_FILES['icon']['name'])) {
                 $n = handle_image_upload($_FILES['icon'], 512);
                 if ($n) { delete_upload($b['icon'] ?? null); $d['icon'] = $n; } else flash('تعذّر رفع الأيقونة (JPG/PNG/WebP حتى 5MB).', false);
@@ -198,15 +630,11 @@ return [
             $id = PN('id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
             if (!$b) adm_back('boards');
             $raw = P('model_data');
-            $j = json_decode($raw, true);
-            if (!is_array($j)) { flash('بيانات الموديل ليست JSON صالحاً — الصق JSON فقط.', false); adm_back('boards', ['edit' => $id]); }
-            $map = ['name' => 'name', 'description' => 'description', 'tags' => 'tags', 'search_tags' => 'search_tags', 'app_version' => 'app_version',
-                'github_url' => 'github_url', 'users_count' => 'users_count', 'downloads_count' => 'downloads_count', 'licenses_count' => 'licenses_count',
-                'revenue_num' => 'revenue_num', 'rating' => 'rating', 'developer_name' => 'developer_name', 'developer_email' => 'developer_email'];
-            $d = ['model_data' => $raw, 'updated' => time()];
-            foreach ($map as $jk => $col) if (isset($j[$jk]) && is_scalar($j[$jk])) $d[$col] = in_array($col, ['users_count', 'downloads_count', 'licenses_count', 'revenue_num'], true) ? (int)$j[$jk] : mb_substr((string)$j[$jk], 0, 500);
-            upd('boards', $d, 'id=?', [$id]);
-            audit('board_model_apply', (string)$id); flash('طُبّقت بيانات الموديل على الحقول — راجعها ثم احفظ.');
+            if (!is_array(json_decode($raw, true))) { flash('بيانات الموديل ليست JSON صالحاً — الصق JSON فقط.', false); adm_back('boards', ['edit' => $id]); }
+            $cols = boards_apply_model_json($id, $raw, true);
+            upd('boards', ['model_data' => $raw, 'updated' => time()], 'id=?', [$id]);
+            audit('board_model_apply', (string)$id);
+            flash($cols ? 'طُبّقت بيانات الموديل على: ' . implode('، ', $cols) . ' — راجعها ثم احفظ.' : 'بيانات الموديل صحيحة لكنها لا تضيف شيئاً جديداً.');
             adm_back('boards', ['edit' => $id]);
         },
         'upload_panel' => function (): void {
@@ -217,25 +645,59 @@ return [
                 upd('boards', ['panel_zip_name' => mb_substr((string)($_FILES['panel_file']['name'] ?? 'panel.zip'), 0, 255), 'panel_zip_size' => $size, 'panel_files_count' => $n, 'updated' => time()], 'id=?', [$id]);
                 ins('board_files', ['board_id' => $id, 'kind' => 'panel_zip', 'name' => mb_substr((string)($_FILES['panel_file']['name'] ?? 'panel.zip'), 0, 255), 'size' => $size, 'path' => 'panel.zip', 'created' => time()]);
                 audit('board_panel_upload', (string)$id);
-                flash('رُفعت اللوحة (' . $n . ' ملفاً، ' . fmt_size($size) . '). أكمل بيانات اللوحة الآن.');
+                // Everything the zip carries (handoff, map, model data, plan, file list) is read automatically.
+                $det = boards_autodetect($id);
+                audit('board_autodetect', (string)$id . ' ' . $det['msg']);
+                flash('رُفعت اللوحة (' . $n . ' ملفاً، ' . fmt_size($size) . '). ' . $det['msg'], $det['ok'] || true);
             } catch (Throwable $e) { flash('فشل رفع اللوحة: ' . $e->getMessage(), false); }
             adm_back('boards', ['edit' => $id]);
+        },
+        'autodetect' => function (): void {
+            $id = PN('id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
+            if (!$b) adm_back('boards');
+            $det = boards_autodetect($id);
+            audit('board_autodetect', (string)$id . ' ' . $det['msg']);
+            flash($det['msg'], $det['ok']);
+            adm_back('boards', PB('to_panel') ? ['panel' => $id, 'tab' => 'overview'] : ['edit' => $id]);
         },
         'verify_install' => function (): void {
             $id = PN('id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
             if (!$b) adm_back('boards');
-            $p = boards_panel_path((string)$b['slug']);
-            $ok = is_file($p);
-            $mapOk = trim((string)($b['panel_map'] ?? '')) === '' ? null : (json_decode((string)$b['panel_map'], true) !== null);
-            $msg = 'التحقق: ملف اللوحة ' . ($ok ? 'موجود (' . (int)($b['panel_files_count'] ?? 0) . ' ملفاً)' : 'غير مرفوع') . ' · الخريطة ' . ($mapOk === null ? 'غير مضافة' : ($mapOk ? 'JSON صالح' : 'JSON غير صالح'));
-            audit('board_verify', $msg); flash($msg, $ok && $mapOk !== false);
-            adm_back('boards', ['edit' => $id]);
+            $rep = boards_verify_report($id);
+            $msg = 'التحقق من التثبيت — ' . implode(' · ', $rep['lines']);
+            audit('board_verify', $msg); flash($msg, $rep['ok']);
+            adm_back('boards', PB('to_panel') ? ['panel' => $id, 'tab' => 'overview'] : ['edit' => $id]);
+        },
+        'pair_code' => function (): void {
+            $id = PN('id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
+            if (!$b) adm_back('boards');
+            if (($b['status'] ?? '') === 'archived') { flash('اللوحة مؤرشفة — لا يمكن ربطها.', false); adm_back('boards', ['panel' => $id, 'tab' => 'settings']); }
+            try { $pair = board_pairing_create($id, 900); } catch (Throwable $e) { flash('تعذّر توليد رمز الربط: ' . $e->getMessage(), false); adm_back('boards', ['panel' => $id, 'tab' => 'settings']); }
+            $_SESSION['new_pairing_code'] = (string)$pair['code'];
+            $_SESSION['new_pairing_exp'] = (int)$pair['expires'];
+            audit('board_pair_code', (string)$id);
+            flash('رمز الربط جاهز — يُعرض مرة واحدة فقط ويصلح 15 دقيقة.');
+            adm_back('boards', ['panel' => $id, 'tab' => 'settings']);
+        },
+        'rotate_token' => function (): void {
+            $id = PN('board_id'); $b = row('SELECT * FROM boards WHERE id=?', [$id]);
+            if (!$b) adm_back('boards');
+            try { $plain = board_issue_api_token($id, 900); } catch (Throwable $e) { flash('تعذّر تدوير التوكن: ' . $e->getMessage(), false); adm_back('boards', ['panel' => $id, 'tab' => 'settings']); }
+            $_SESSION['new_api_token'] = $plain;
+            audit('board_token_rotate', (string)$id);
+            flash('دُوِّر التوكن — التوكن السابق يبقى صالحاً 15 دقيقة فقط ريثما يحدّث التطبيق نفسه عبر token/refresh.');
+            adm_back('boards', ['panel' => $id, 'tab' => 'settings']);
         },
         'import_from_apps' => function (): void {
             if (!table_exists('apps')) { flash('وحدة التطبيقات غير مفعّلة.', false); adm_back('boards'); }
             $added = 0; $now = time();
             foreach (rows('SELECT a.*, p.html_url, p.topics FROM apps a LEFT JOIN projects p ON p.id=a.project_id WHERE a.ignored=0') as $a) {
-                if (row('SELECT id FROM boards WHERE LOWER(name)=LOWER(?)', [$a['name']])) continue;
+                $existing = row('SELECT id, public_app_id FROM boards WHERE public_app_id=? OR (public_app_id IS NULL AND LOWER(name)=LOWER(?))', [(int)$a['id'], $a['name']]);
+                if ($existing) {
+                    // Already imported: remember the explicit link so downloads/versions never rely on the name again.
+                    if (empty($existing['public_app_id'])) { try { upd('boards', ['public_app_id' => (int)$a['id']], 'id=?', [$existing['id']]); } catch (Throwable $e) {} }
+                    continue;
+                }
                 $plat = strtolower((string)$a['platform']);
                 $type = str_contains($plat, 'android') || str_contains($plat, 'ios')
                     ? (str_contains($plat, 'windows') ? 'both' : 'mobile')
@@ -246,7 +708,7 @@ return [
                     'description' => (string)$a['description'], 'tags' => (string)($a['topics'] ?? ''),
                     'github_url' => (string)($a['html_url'] ?? $a['release_url'] ?? ''), 'github_synced' => !empty($a['html_url']) ? 1 : 0,
                     'app_version' => (string)$a['version'], 'version_uploaded' => $a['version'] !== '' && $a['version'] !== 'latest' ? 1 : 0,
-                    'status' => 'active', 'downloads_count' => $dlTotal, 'created' => $now, 'updated' => $now,
+                    'status' => 'active', 'downloads_count' => $dlTotal, 'public_app_id' => (int)$a['id'], 'created' => $now, 'updated' => $now,
                 ]);
                 $added++;
             }
@@ -318,7 +780,8 @@ return [
         },
         'license_add' => function (): void {
             $id = PN('board_id');
-            $code = mb_substr(P('code') ?: ('LIC-' . strtoupper(bin2hex(random_bytes(4)))), 0, 100);
+            // 64 random bits: licence codes are guessable secrets, so never generate a short one
+            $code = mb_substr(P('code') ?: ('LIC-' . strtoupper(bin2hex(random_bytes(8)))), 0, 100);
             if (row('SELECT id FROM board_licenses WHERE code=?', [$code])) { flash('هذا الكود مستخدم من قبل.', false); adm_back('boards', ['edit' => $id]); }
             $exp = P('expires'); $expTs = preg_match('/^\d{4}-\d{2}-\d{2}$/', $exp) ? strtotime($exp . ' UTC') : null;
             ins('board_licenses', ['board_id' => $id, 'code' => $code, 'email' => mb_substr(P('email'), 0, 190), 'plan' => mb_substr(P('plan'), 0, 100), 'status' => 'active', 'created' => time(), 'expires' => $expTs]);
@@ -351,10 +814,10 @@ return [
             $id = PN('board_id');
             $b = row('SELECT * FROM boards WHERE id=?', [$id]);
             if (!$b) adm_back('boards');
-            $plain = board_issue_api_token($id);
+            $plain = board_issue_api_token($id, 0);
             $_SESSION['new_api_token'] = $plain;
             audit('board_api_token', (string)$id);
-            flash('وُلّد توكن API جديد — انسخه الآن (لن يظهر مرة أخرى).');
+            flash('وُلّد توكن API جديد وأُبطل القديم فوراً — انسخه الآن (لن يظهر مرة أخرى).');
             adm_back('boards', ['panel' => $id, 'tab' => 'settings']);
         },
         'save_board_extra' => function (): void {
@@ -368,7 +831,12 @@ return [
                 'uses_github'     => PB('uses_github'),
                 'updated'         => time(),
             ], 'id=?', [$id]);
-            audit('board_extra_save', (string)$id); flash('تم حفظ سياسات التطبيق.');
+            // Self-registration switch lives in app_settings_kv so the app reads it through /api/v1/rights.
+            $open = PB('registration_open') ? '1' : '0';
+            $ex = row('SELECT id FROM app_settings_kv WHERE app_id=? AND cfg_key=?', [$id, 'registration_open']);
+            if ($ex) upd('app_settings_kv', ['cfg_val' => $open, 'updated' => time()], 'id=? AND app_id=?', [$ex['id'], $id]);
+            else ins('app_settings_kv', ['app_id' => $id, 'cfg_key' => 'registration_open', 'cfg_val' => $open, 'updated' => time()]);
+            audit('board_extra_save', (string)$id . " registration_open=$open"); flash('تم حفظ سياسات وصلاحيات التطبيق — يقرأها التطبيق من /api/v1/rights.');
             adm_back('boards', ['panel' => $id, 'tab' => 'settings']);
         },
         'save_handoff' => function (): void {
@@ -602,6 +1070,10 @@ function boards_list(): void {
     if ($q !== '' || $fType !== '' || $fStatus !== '') echo '<a class="btn ghost sm" href="' . e(adm_url('boards', ['sort' => $sort])) . '">إعادة تعيين</a>';
     echo '<span class="chip">' . count($boards) . ' لوحة</span></form>';
 
+    // ---- quick add: a ready panel zip creates the whole board (name, type, data, icon, handoff, map, verification) ----
+    echo '<form method="post" enctype="multipart/form-data" class="dropzone-form">' . csrf_field() . '<input type="hidden" name="m" value="boards"><input type="hidden" name="do" value="create_board">';
+    echo '<label class="dropzone" data-dropzone><span>⬆ عندك ملف لوحة جاهز؟ اسحبه هنا أو اضغط للاختيار — تُنشأ اللوحة بكل بياناتها وتُتحقق تلقائياً (zip)</span><input type="file" name="panel_file" accept=".zip" required><span class="dz-file" data-dz-file></span><span class="dz-add" data-dz-add style="display:none"><button type="submit" class="btn sm">＋ إنشاء اللوحة من الملف</button></span></label></form>';
+
     if (!$boards) {
         echo '<div class="board-empty"><p style="font-size:2rem">▦</p><p>' . ($allBoards ? 'لا توجد لوحات تطابق الفلتر الحالي.' : 'لا توجد لوحات بعد. اضغط «لوحة جديدة» لبدء أول لوحة.') . '</p></div>';
     } else {
@@ -611,12 +1083,13 @@ function boards_list(): void {
     }
 
     // ---- modal: new board ----
-    echo '<div class="modal" id="newBoard"><div class="modal-box"><button type="button" class="modal-x" data-modal-close>×</button><h2>لوحة جديدة</h2><p class="muted">أدخل اسم المشروع ونوع التطبيق — سيُولَّد البرومت ويُنسخ، وتظهر بطاقة فارغة لإسقاط ملف اللوحة.</p>';
-    f_open('boards', 'create_board', [], false, 'form');
-    f_in('name', 'اسم المشروع *', '', 'text', 'required maxlength="190" placeholder="مثال: تطبيق إدارة المخزون"');
-    f_sel('app_type', 'نوع التطبيق', BOARDS_TYPES, 'other');
+    echo '<div class="modal" id="newBoard"><div class="modal-box"><button type="button" class="modal-x" data-modal-close>×</button><h2>لوحة جديدة</h2><p class="muted">الطريقة السريعة: ارفع ملف اللوحة (zip) فقط — يُقرأ منه الاسم والنوع والوصف والإصدار والأيقونة وملف التسليم والخريطة وتُتحقق البصمات تلقائياً. أو أنشئ بطاقة فارغة لتوليد البرومت وإرساله للموديل.</p>';
+    f_open('boards', 'create_board', [], true, 'form');
+    f_in('panel_file', 'ملف اللوحة (zip) — اختياري', '', 'file', 'accept=".zip"');
+    f_in('name', 'اسم المشروع (يُؤخذ من الملف إن تُرك فارغاً)', '', 'text', 'maxlength="190" placeholder="مثال: تطبيق إدارة المخزون"');
+    f_sel('app_type', 'نوع التطبيق (يُؤخذ من الملف إن تُرك «أخرى»)', BOARDS_TYPES, 'other');
     f_in('app_type_custom', 'نوع آخر (إن اخترت «أخرى» — مثال: بوت واتساب، إضافة متصفح)', '', 'text', 'maxlength="100"');
-    echo '<div class="row"><button class="btn" type="submit">توليد البرومت وإنشاء البطاقة</button></div></form></div></div>';
+    echo '<div class="row"><button class="btn" type="submit">إنشاء اللوحة</button></div></form></div></div>';
 
     // ---- modal: report ----
     echo '<div class="modal" id="reportModal"><div class="modal-box"><button type="button" class="modal-x" data-modal-close>×</button><h2>استخراج تقرير</h2><p class="muted">حدّد التطبيقات المستهدفة والفترة، أو اختر «كل التطبيقات».</p>';
@@ -650,6 +1123,15 @@ function boards_list(): void {
 function boards_prompts_view(): void {
     adm_h('البرومتات', 'برومت بناء/تحديث لوحة كل تطبيق — انسخه وأرسله للموديل المسؤول عن ذلك التطبيق فقط.');
     echo '<div class="row" style="margin-bottom:12px"><a class="btn ghost sm" href="' . e(adm_url('boards')) . '">← رجوع إلى لوحات الإدارة</a></div>';
+
+    // Ready-made general prompts (no secrets): zip delivery beside the repo + matching the Mother Panel layout
+    echo '<div class="panel"><h2>برومتات جاهزة عامة</h2>';
+    echo '<p class="muted">برومت «نشر اللوحة» يُرسل مع أي تطبيق جديد؛ وبرومت «ترتيب اللوحة وسهولة العرض» يُرسل لأي موديل يبني صفحات أو لوحات حتى تطابق اللوحة الأم.</p>';
+    echo '<div class="two">';
+    echo '<div><h3>📦 نشر اللوحة كملف مضغوط بجانب المستودع</h3><textarea class="prompt-box" readonly style="min-height:150px">' . e(mother_zip_delivery_prompt()) . '</textarea><div class="row" style="margin-top:8px">' . boards_copy_btn(mother_zip_delivery_prompt(), '📋 نسخ برومت النشر') . '</div></div>';
+    echo '<div><h3>🎨 مطابقة ترتيب اللوحة الأم وسهولة العرض</h3><textarea class="prompt-box" readonly style="min-height:150px">' . e(mother_layout_prompt()) . '</textarea><div class="row" style="margin-top:8px">' . boards_copy_btn(mother_layout_prompt(), '📋 نسخ برومت الترتيب') . '</div></div>';
+    echo '</div></div>';
+
     $boards = rows('SELECT * FROM boards ORDER BY name');
     if (!$boards) { echo '<div class="board-empty"><p>لا توجد تطبيقات مسجَّلة بعد.</p></div>'; return; }
     foreach ($boards as $b) {
@@ -724,6 +1206,11 @@ function boards_edit(int $id): void {
     f_in('tags', 'التاجات (مفصولة بفاصلة)', $b['tags'] ?? '', 'text', 'maxlength="500"');
     f_in('search_tags', 'علامات البحث', $b['search_tags'] ?? '', 'text', 'maxlength="500"');
     echo '<div class="two">'; f_in('app_version', 'إصدار التطبيق', $b['app_version'] ?? '', 'text', 'dir="ltr"'); f_in('github_url', 'مستودع GitHub', $b['github_url'] ?? '', 'text', 'dir="ltr" placeholder="https://github.com/user/repo"'); echo '</div>';
+    if (table_exists('apps')) {
+        $appOpts = ['' => '— غير مربوط بتطبيق عام —'];
+        foreach (rows('SELECT id, name FROM apps WHERE ignored=0 ORDER BY name') as $a) $appOpts[(string)$a['id']] = (string)$a['name'] . ' (#' . (int)$a['id'] . ')';
+        f_sel('public_app_id', 'التطبيق العام المرتبط (لتتبّع التنزيلات والإصدارات بدقة — بدل المطابقة بالاسم)', $appOpts, (string)($b['public_app_id'] ?? ''));
+    }
     echo '<h3>الأيقونة</h3>';
     echo '<div class="fimg"><label>أيقونة التطبيق (تظهر في بطاقة اللوحة)<input type="file" name="icon" accept="image/jpeg,image/png,image/webp"></label>';
     if (!empty($b['icon'])) echo '<div class="fimg-cur"><img src="' . e(upload_url((string)$b['icon'])) . '" alt=""><label class="chk"><input type="checkbox" name="icon_remove" value="1">حذف الأيقونة</label></div>';
@@ -742,12 +1229,16 @@ function boards_edit(int $id): void {
     f_in('developer_name', 'اسم المطوّر', $b['developer_name'] ?? '', 'text', 'maxlength="190"');
     f_in('developer_email', 'بريد المطوّر', $b['developer_email'] ?? '', 'text', 'dir="ltr"');
     f_ta('developer_notes', 'ملاحظات المطوّر', $b['developer_notes'] ?? '', 2);
-    echo '<h3>خريطة التثبيت (MAP)</h3><p class="muted hint">JSON يساعد لوحة الأم على تثبيت الملفات بالترتيب الصحيح.</p>';
+    echo '<h3>الكشف التلقائي</h3>';
+    echo boards_detect_summary($b);
+    echo '<p class="muted hint">الخريطة وبيانات الموديل والخطة وملف التسليم تُقرأ تلقائياً من ملف اللوحة المضغوط — لا حاجة للصق أي شيء يدوياً.</p>';
+    echo '<details class="msg"><summary>إدخال يدوي اختياري (للحالات الاستثنائية فقط)</summary>';
+    echo '<p class="muted hint">اتركه فارغاً في الأحوال العادية. يُستعمل فقط إن لم يحتوِ ملف اللوحة على الخريطة أو بيانات الموديل.</p>';
     f_ta('panel_map', 'خريطة الملفات (JSON)', $b['panel_map'] ?? '', 6, 'class="mono" dir="ltr"');
-    echo '<h3>بيانات الموديل</h3><p class="muted hint">الصق JSON الذي يعبّئه الموديل ثم اضغط «تطبيق البيانات» لملء الحقول، وراجعها قبل الحفظ.</p>';
     f_ta('model_data', 'ملف بيانات الموديل (JSON)', $b['model_data'] ?? '', 6, 'class="mono" dir="ltr"');
-    echo '<div class="row"><button class="btn" type="submit">حفظ البيانات</button>';
-    echo '<button class="btn ghost" type="submit" data-apply-model>تطبيق بيانات الموديل (JSON أعلاه)</button></form></div>';
+    echo '<button class="btn ghost" type="submit" data-apply-model>تطبيق بيانات الموديل (JSON أعلاه)</button>';
+    echo '</details>';
+    echo '<div class="row" style="margin-top:10px"><button class="btn" type="submit">حفظ البيانات</button></form></div>';
     echo '</div>';
 
     // ---- side column ----
@@ -759,12 +1250,13 @@ function boards_edit(int $id): void {
 
     echo '<div class="panel"><h2>ملفات اللوحة</h2>';
     if (!empty($b['panel_zip_name'])) echo '<p class="muted">' . e((string)$b['panel_zip_name']) . ' · ' . e(fmt_size((int)$b['panel_zip_size'])) . ' · ' . (int)$b['panel_files_count'] . ' ملفاً</p>';
-    else echo '<p class="muted">لم يُرفع ملف اللوحة بعد.</p>';
+    else echo '<p class="muted">لم يُرفع ملف اللوحة بعد. ارفعه هنا أو ضعه في <code dir="ltr">data/boards/' . e((string)$b['slug']) . '/panel.zip</code> ثم اضغط «كشف تلقائي».</p>';
     echo '<div class="row"><a class="btn ghost sm" href="' . e(adm_url('boards', ['dl' => 'panel', 'id' => $id])) . '">⬇ استخراج اللوحة (zip)</a>';
+    btn_post('boards', 'autodetect', ['id' => $id], '🔍 كشف تلقائي');
     echo '<form method="post" class="inline">' . csrf_field() . '<input type="hidden" name="m" value="boards"><input type="hidden" name="do" value="verify_install"><input type="hidden" name="id" value="' . $id . '"><button class="btn ghost sm" type="submit">التحقق من التثبيت</button></form></div>';
     f_open('boards', 'upload_panel', ['id' => $id], true, 'form');
     f_in('panel_file', 'تحديث ملف اللوحة (zip)', '', 'file', 'required accept=".zip"');
-    echo '<button class="btn sm" type="submit">رفع وتحديث</button></form></div>';
+    echo '<button class="btn sm" type="submit">رفع وتحديث (مع كشف تلقائي)</button></form></div>';
 
     echo '<div class="panel"><h2>التوثيق والملفات المرفقة</h2>';
     if (!empty($b['docs_site_slug'])) echo '<p class="muted">موقع التوثيق المرفوع: <a dir="ltr" href="' . e(site_origin() . '/s/' . $b['docs_site_slug'] . '/') . '" target="_blank" rel="noopener">/s/' . e((string)$b['docs_site_slug']) . '/</a></p>';
@@ -777,8 +1269,8 @@ function boards_edit(int $id): void {
     f_in('attach_file', 'ملف مرفق إضافي', '', 'file', 'required');
     echo '<button class="btn ghost sm" type="submit">رفع المرفق</button></form></div>';
 
-    echo '<div class="panel"><h2>البرومت</h2><p class="muted">البرومت المولّد لهذه اللوحة (' . e(boards_type_label($b)) . '):</p>';
-    echo '<textarea class="prompt-box" readonly style="min-height:160px">' . e(boards_prompt($b)) . '</textarea><div class="row" style="margin-top:10px">' . boards_copy_btn(boards_prompt($b), '📋 نسخ البرومت') . '</div></div>';
+    echo '<div class="panel"><h2>البرومت</h2><p class="muted">البرومت المولّد لهذه اللوحة (' . e(boards_type_label($b)) . ') — يتضمّن نشر اللوحة كملف مضغوط بجانب المستودع، ومطابقة ترتيب اللوحة الأم، وتزامن التوكن والصلاحيات:</p>';
+    echo '<textarea class="prompt-box" readonly style="min-height:160px">' . e(boards_prompt($b)) . '</textarea><div class="row" style="margin-top:10px">' . boards_copy_btn(boards_prompt($b), '📋 نسخ البرومت') . boards_copy_btn(mother_zip_delivery_prompt((string)$b['slug']), '📦 برومت النشر فقط') . boards_copy_btn(mother_layout_prompt(), '🎨 برومت الترتيب فقط') . '</div></div>';
     echo '</div></div>';
 
     // ---- licenses ----

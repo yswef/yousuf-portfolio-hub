@@ -8,8 +8,14 @@ try {
     if (!is_bot_ua($ua) && rate_hit('dl:' . hmac(client_ip()), 60, 3600)) {
         $ref = parse_url($_SERVER['HTTP_REFERER'] ?? '', PHP_URL_HOST) ?: '';
         ins('downloads', ['file_id' => $f['id'], 'app_id' => $f['app_id'], 'ts' => time(), 'country' => $_SERVER['HTTP_CF_IPCOUNTRY'] ?? '', 'device' => device_of($ua), 'referrer' => mb_substr((string)$ref, 0, 190)]);
-        if (table_exists('boards') && !empty($f['app_name'])) {
-            q('UPDATE boards SET downloads_count = downloads_count + 1 WHERE LOWER(name) = LOWER(?)', [(string)$f['app_name']]);
+        if (table_exists('boards')) {
+            // Linked board first (public_app_id = apps.id); boards never linked yet still match by app name.
+            try {
+                q('UPDATE boards SET downloads_count = downloads_count + 1 WHERE public_app_id = ?', [(int)$f['app_id']]);
+                if (!empty($f['app_name'])) q('UPDATE boards SET downloads_count = downloads_count + 1 WHERE public_app_id IS NULL AND LOWER(name) = LOWER(?)', [(string)$f['app_name']]);
+            } catch (Throwable $e) {
+                if (!empty($f['app_name'])) q('UPDATE boards SET downloads_count = downloads_count + 1 WHERE LOWER(name) = LOWER(?)', [(string)$f['app_name']]);
+            }
         }
     }
 } catch (Throwable $e) {}

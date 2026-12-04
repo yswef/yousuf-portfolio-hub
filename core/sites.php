@@ -86,14 +86,40 @@ function is_admin_viewer(): bool {
     }
     return !empty($_SESSION['admin_id']) && (time() - (int)($_SESSION['last'] ?? 0)) <= 8 * 3600;
 }
-/** Inject the Mother Panel floating return button into hosted-site HTML (locked/private → Admin ONLY). */
+/**
+ * Correct the links of a return button that a hosted page already ships (#yd-home-fab):
+ * the home link → this site's root, the control-panel link → this site's real admin path.
+ * The page's own markup and styling are kept untouched; only hard-coded/foreign hrefs are fixed.
+ */
+function site_fix_fab_links(string $html): string {
+    return (string)preg_replace_callback(
+        '/(<div\b[^>]*\bid=["\']yd-home-fab["\'][^>]*>)(.*?)(<\/div>)/is',
+        static function (array $m): string {
+            $inner = (string)preg_replace_callback('/\bhref=(["\'])(.*?)\1/i', static function (array $h): string {
+                $u = trim(html_entity_decode($h[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                $p = parse_url($u);
+                if ($p === false) return $h[0];
+                $path = rtrim((string)($p['path'] ?? ''), '/');
+                if ($path === '/panel' || $path === '/admin') return 'href=' . $h[1] . e(url('admin/')) . $h[1];
+                if ($path === '') return 'href=' . $h[1] . e(url('')) . $h[1];
+                return $h[0];
+            }, $m[2]);
+            return $m[1] . $inner . $m[3];
+        },
+        $html
+    );
+}
+/**
+ * Inject the Mother Panel floating return button into hosted-site HTML (locked/private → Admin ONLY).
+ * Every hosted page gets the button by default; a page opts out with <meta name="yd-fab" content="off">.
+ */
 function site_inject_fab(string $html, bool $lockedOrAdminOnly): string {
-    // الصفحة الثابتة نفسها لازم تحمل <meta name="yd-fab" content="on"> في رأسها، وإلا ما يُحقن الزر إطلاقاً.
-    if (!preg_match('/<meta\s[^>]*name=["\']yd-fab["\'][^>]*content=["\']on["\']/i', $html)) return $html;
-    $btn = function_exists('render_floating_return_btn')
-        ? render_floating_return_btn($lockedOrAdminOnly)
-        : '<a target="_top" href="' . e($lockedOrAdminOnly ? url('admin/') : url('')) . '" style="position:fixed;bottom:20px;inset-inline-end:20px;z-index:99999;display:inline-flex;padding:10px 18px;border-radius:999px;background:#0d9488;color:#fff;font:700 13px system-ui;text-decoration:none">'
-          . e($lockedOrAdminOnly ? '🔒 العودة للوحة التحكم الأساسية' : '⌂ الموقع الأساسي') . '</a>';
+    // إخفاء الزر اختياري فقط: <meta name="yd-fab" content="off"> — وما عداه يُحقن الزر تلقائياً.
+    if (preg_match('/<meta\s[^>]*name=["\']yd-fab["\'][^>]*content=["\']off["\']/i', $html)) return $html;
+    if (!function_exists('render_floating_return_btn')) return $html;
+    // الصفحة التي تحمل زرها الخاص (#yd-home-fab) تحتفظ بشكلها؛ نصحّح روابطها فقط لتعمل على هذا الموقع.
+    if (preg_match('/\bid=["\']yd-home-fab["\']/i', $html)) return site_fix_fab_links($html);
+    $btn = render_floating_return_btn($lockedOrAdminOnly);
     if (preg_match('/<\/body\s*>/i', $html)) {
         return (string)preg_replace('/<\/body\s*>/i', $btn . '</body>', $html, 1);
     }
