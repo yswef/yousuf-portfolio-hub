@@ -32,6 +32,8 @@ function page_start(array $m = []): void {
     if (setting('show_blog', '0') === '1') $nav['blog'] = 'blog';
     try { if (table_exists('sites') && (int)val('SELECT COUNT(*) FROM sites') > 0) $nav['library'] = 'library'; } catch (Throwable $e) {}
     try { if (table_exists('docs') && (int)val('SELECT COUNT(*) FROM docs WHERE hidden=0') > 0) $nav['docs'] = 'docs'; } catch (Throwable $e) {}
+    try { if (table_exists('tools') && (int)val('SELECT COUNT(*) FROM tools WHERE hidden=0') > 0) $nav['tools'] = 'tools'; } catch (Throwable $e) {}
+    try { if (table_exists('prompt_categories') && (int)val('SELECT COUNT(*) FROM prompt_categories WHERE hidden=0') > 0) $nav['prompts'] = 'prompts'; } catch (Throwable $e) {}
     $nav['contact'] = 'contact';
     $first = explode('/', $rest)[0];
     $img = !empty($m['image']) ? $m['image'] : site_origin() . '/assets/img/favicon-192.png';
@@ -99,7 +101,7 @@ function page_end(): void {
 </main>
 <footer class="site-footer">
   <?php if ($links): ?><div class="foot-links"><?php foreach ($links as $l): if (!($u = safe_url((string)$l['extra']))) continue; ?><a href="<?= e($u) ?>" target="_blank" rel="noopener noreferrer me" title="<?= e(tr($l, 'title')) ?>"><?= e($l['icon']) ?> <?= e(tr($l, 'title')) ?></a><?php endforeach; ?></div><?php endif; ?>
-  <div class="foot-nav"><a href="<?= lurl('learning') ?>"><?= e(t('nav_learning')) ?></a><a href="<?= lurl('social') ?>"><?= e(t('nav_social')) ?></a><a href="<?= lurl('privacy') ?>"><?= e(t('nav_privacy')) ?></a>
+  <div class="foot-nav"><a href="<?= lurl('learning') ?>"><?= e(t('nav_learning')) ?></a><a href="<?= lurl('ready-prompts') ?>"><?= e(t('nav_ready')) ?></a><a href="<?= lurl('social') ?>"><?= e(t('nav_social')) ?></a><a href="<?= lurl('privacy') ?>"><?= e(t('nav_privacy')) ?></a>
     <?php foreach (LANGS as $l => $inf): if ($l === cur_lang()) continue; ?><a hreflang="<?= $l ?>" href="<?= e(lurl($GLOBALS['REST'] ?? '', $l)) ?>"><?= e($inf['name']) ?></a><?php endforeach; ?></div>
   <p>© <?= gmdate('Y') ?> <?= e(setting_l('name')) ?> · <?= e(t('rights')) ?></p>
 </footer>

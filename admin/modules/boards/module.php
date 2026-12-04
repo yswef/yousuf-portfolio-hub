@@ -752,11 +752,10 @@ return [
             if (!$b) adm_back('boards');
             $f = $_FILES['docs_file'] ?? null;
             if (!$f || (int)($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) { flash('لم يُرفع أي ملف توثيق.', false); adm_back('boards', ['edit' => $id]); }
-            if (!function_exists('sites_store_upload')) require_once modules_dir() . '/sites/module.php';
             $slug = unique_slug('sites', preg_replace('/[^a-z0-9]+/', '-', strtolower((string)$b['slug'])) ?: 'docs');
             try {
                 [$kind, $n, $skip] = sites_store_upload($f, $slug);
-                $sid = ins('sites', ['slug' => $slug, 'title' => 'توثيق ' . $b['name'], 'kind' => $kind, 'description' => 'موقع توثيق تطبيق ' . $b['name'], 'is_public' => 0, 'sort' => 0, 'created' => time()]);
+                $sid = ins('sites', ['slug' => $slug, 'title' => 'توثيق ' . $b['name'], 'kind' => $kind, 'description' => 'موقع توثيق تطبيق ' . $b['name'], 'is_public' => 0, 'sort' => 0, 'created' => time(), 'updated' => time(), 'category' => 'docs']);
                 site_sync_pages($sid, $slug);
                 upd('boards', ['docs_has' => 1, 'docs_site_slug' => $slug, 'docs_site_url' => site_origin() . '/s/' . $slug . '/', 'updated' => time()], 'id=?', [$id]);
                 audit('board_docs_upload', $slug);

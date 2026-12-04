@@ -3,6 +3,42 @@
 > إلزامي بحسب `AGENTS.md`. كل إصدار (tag) له قسم هنا يذكر **كل مسار** تغيّر ونوع العملية.
 > المصدر الآلي الكامل (بصمة SHA-256 لكل ملف) موجود في `data/update/manifests/<id>.json|.md`.
 
+## v2.6.0 — 2026-12-04 — رفع المواقع والصفحات والتوثيقات، حقيبة مواقع PHP، نظام البرومتات، الأدوات، الملاحظات
+
+- الملفات: 35 (إضافة 15 · استبدال 20 · حذف 0)
+- المسارات:
+  - `core/sites.php`                            replace  — محرك المواقع v2.6.0: 14 فئة، رفع zip/html/php مع أرشفة النسخ السابقة (آخر 3) والاسترجاع، فحص الصفحات ومزامنتها، صلاحية لكل صفحة، فوتر وشعار وزر عودة موحّدة، صفحات 404/قفل/خطأ، خريطة موقع، تقديم PHP، دوال الرفع المشتركة `sites_store_upload()`
+  - `core/site_kit.php`                         add  — حقيبة مواقع PHP: `_kit/site.php`، جداول `site_<slug>_<name>`، استعلامات مُحضّرة بـ `{name}`، إعدادات، `SITE_MAP.json` (إنشاء + تحقق)، CSRF، صفحات وSEO وفوتر وشعار، رفع ملفات، وعقد الحساب والمزامنة (v2.7.0)
+  - `core/site_prompts.php`                     add  — برومت تطوير المواقع حسب الفئة (قواعد موحّدة + تخطيط + حساب ومزامنة + SEO + عقد الحقيبة + مواصفات الخريطة + قائمة تحقق) و`prompt_html_file()` ملف HTML تفاعلي
+  - `core/prompt_library.php`                   add  — البرومتات الجاهزة (17 في 8 مجموعات) وفئات المنشئ و`prompts_ready_html()` و`prompt_builder_text()`
+  - `core/bootstrap.php`                        replace  — تحميل `site_kit` و`site_prompts` و`prompt_library`
+  - `core/mother_verify.php`                    replace  — فحوص الزر العائم والهوية الموحّدة v2.6.0 (حقن للوحة فقط، إخفاء اختياري، تصحيح روابط زر الصفحة، الفوتر الموحّد)
+  - `core/team.php`                             replace  — وحدات `prompts` و`tools` و`notes` للأدوار + إجراءات حذف للمالك فقط (`rp_delete`, `req_delete`, `pc_delete`, `cat_delete`)
+  - `core/upload.php`                           replace  — `handle_image_upload()` يقبل جودة JPEG (40–95)
+  - `admin/modules/sites/module.php`            replace  — إعادة كتابة: رفع مع اكتشاف النوع، تعديل الموقع وصفحاته وصلاحياتها، إعادة فحص، استرجاع نسخة، حذف، إدارة الفئات، تنزيل البرومت والخريطة
+  - `admin/modules/boards/module.php`           replace  — رفع توثيق التطبيق يستخدم المحرك المشترك ويضبط الفئة `docs` ووقت التحديث
+  - `admin/modules/prompts/module.php`          add  — البرومتات الجاهزة + فئات المنشئ + مراجعة طلبات الأعضاء (اعتماد/رفض/حذف) + تنزيل HTML
+  - `admin/modules/tools/module.php`            add  — وحدة CRUD لأدوات الويب (مجانية/مدفوعة، سعر، إخفاء، ترتيب)
+  - `admin/modules/notes/module.php`            add  — ملاحظات لكل تطبيق داخل اللوحة مع صور مضغوطة (1280px / جودة 70) وحذف الصور غير المحتفظ بها
+  - `admin/notes.php`                           add  — صفحة ملاحظات مستقلة بجلسة اللوحة وواجهة JSON `?api=list|save|delete` مع CSRF
+  - `admin/assets/notes.css`                    add  — تنسيق صفحة الملاحظات
+  - `admin/assets/notes.js`                     add  — منطق صفحة الملاحظات: قائمة، محرر، ترقيم، ضغط الصور في المتصفح، حفظ/حذف
+  - `admin/modules/guide/module.php`            replace  — قسمان جديدان: «13. رفع المواقع والصفحات والتوثيقات» و«14. البرومتات والأدوات والملاحظات»
+  - `app/layout.php`                            replace  — عناصر قائمة للأدوات ومنشئ البرومتات (تظهر عند وجود بيانات) + رابط البرومتات الجاهزة في الفوتر
+  - `app/pages/library.php`                     replace  — إخفاء مواقع فئات الأدمن عن الزوار + شارة الفئة وقفل الوصول
+  - `app/pages/sitemap.php`                     replace  — إضافة مسارات الأدوات والمنشئ والبرومتات الجاهزة وصفحات المواقع العامة
+  - `app/pages/tools.php`                       add  — صفحة أدوات الويب العامة
+  - `app/pages/prompts.php`                     add  — منشئ البرومتات للزوار: فئات، معالج، مولّد أسماء، مميزات مرقّمة، عام/خاص، عرض البرومتات المنشورة وتنزيلها
+  - `app/pages/ready_prompts.php`               add  — قائمة البرومتات الجاهزة
+  - `app/pages/ready_prompts_one.php`           add  — برومت جاهز واحد كملف HTML تفاعلي (مع `?download=1`)
+  - `assets/js/prompts.js`                      add  — منطق المعالج: بطاقات الفئات، مولّد الأسماء، المميزات المرقّمة، النسخ والتنزيل
+  - `index.php`                                 replace  — مسارات `tools` و`prompts` و`ready-prompts` و`ready-prompts/<slug>`
+  - `lang/ar.json · lang/en.json · lang/es.json · lang/fr.json · lang/ja.json` replace  — 43 مفتاحاً جديداً في كل لغة (154 → 197): الأدوات، المنشئ، البرومتات الجاهزة، نصوص المعالج والأخطاء
+  - `README.md`                                 replace  — مزايا v2.6.0 + رابط المرجع الجديد
+  - `admin/MODULES.md`                          replace  — وحدات مرجعية + توقيع `handle_image_upload()` الجديد
+  - `docs/SITES_AND_PROMPTS.md`                 add  — مرجع المواقع المنشورة وحقيبة PHP ونظام البرومتات وخارطة v2.7.0
+  - `UPDATE_CHANGELOG.md`                       replace  — قسم v2.6.0
+
 ## v2.5.0 — 2026-12-02 — تزامن التوكن والصلاحيات، الكشف التلقائي، إضافة اللوحة من ملف مضغوط، تحديث الواجهات
 
 - الملفات: 40 (إضافة 2 · استبدال 37 · حذف 1)
