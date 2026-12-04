@@ -3,6 +3,22 @@
 > إلزامي بحسب `AGENTS.md`. كل إصدار (tag) له قسم هنا يذكر **كل مسار** تغيّر ونوع العملية.
 > المصدر الآلي الكامل (بصمة SHA-256 لكل ملف) موجود في `data/update/manifests/<id>.json|.md`.
 
+## v2.7.0 — قيد الإعداد — حذف الملفات الميتة، ثم دخول الأعضاء والكورسات
+
+- الملفات: 47 حتى الآن (إضافة 0 · استبدال 0 · حذف 47)
+- المسارات:
+  - `data/sites/plan/feedback-zip.js`             delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/plan/feedback.html`               delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/plan/index.html`                  delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/plan/plan.css`                    delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/plan/plan.html`                   delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/plan/plan.js`                     delete   — موقع منشور مهجور (خطة) لا يشير إليه كود ولا رابط
+  - `data/sites/ui-store-v5/index.html`           delete   — موقع منشور مهجور (273 ك.ب) لا يشير إليه كود ولا رابط
+  - `data/state.json`                             delete   — حالة تطبيق قديم (`fav/cart/apps/tags`) لا يقرأها أي كود
+  - `index.html`                                  delete   — صفحة مستقلة لمكتبة عناصر واجهات كانت محجوبة بـ `DirectoryIndex index.php` وتستدعي `api.php` غير موجود
+  - `sites-proposal.html`                         delete   — صفحة أسئلة v2.6.0 بعد الإجابة عنها وتنفيذها
+  - `.nomedia` (37 ملفاً)                     delete   — علامات ماسح الوسائط في أندرويد: `.nomedia`، `admin/.nomedia`، `admin/assets/.nomedia`، `admin/core/.nomedia`، `admin/modules/.nomedia`، `admin/modules/_example/.nomedia`، `admin/modules/analytics/.nomedia`، `admin/modules/appkeys/.nomedia`، `admin/modules/apps/.nomedia`، `admin/modules/backup/.nomedia`، `admin/modules/boards/.nomedia`، `admin/modules/content/.nomedia`، `admin/modules/cvgen/.nomedia`، `admin/modules/guide/.nomedia`، `admin/modules/health/.nomedia`، `admin/modules/messages/.nomedia`، `admin/modules/pages/.nomedia`، `admin/modules/posts/.nomedia`، `admin/modules/projects/.nomedia`، `admin/modules/requirements/.nomedia`، `admin/modules/security/.nomedia`، `admin/modules/settings/.nomedia`، `admin/modules/sites/.nomedia`، `admin/modules/team/.nomedia`، `admin/modules/updater/.nomedia`، `app/.nomedia`، `app/pages/.nomedia`، `assets/.nomedia`، `assets/css/.nomedia`، `assets/fonts/.nomedia`، `assets/img/.nomedia`، `assets/js/.nomedia`، `assets/uploads/.nomedia`، `core/.nomedia`، `data/.nomedia`، `docs/.nomedia`، `lang/.nomedia`
+- ملاحظات: لا تغييرات في قاعدة البيانات · لا هجرات جديدة · لا منطق جديد. على السيرفر الحي يُحذف `data/sites/plan/` و`data/sites/ui-store-v5/` و`data/state.json` يدوياً (مسار `data/` محمي من التحديث)؛ وإن وُجدت صفوف لهما في جدول `sites` يُحذف الموقعان من وحدة «المواقع» في اللوحة لتُمسح الصفوف مع الملفات.
 ## v2.6.0 — 2026-12-04 — رفع المواقع والصفحات والتوثيقات، حقيبة مواقع PHP، نظام البرومتات، الأدوات، الملاحظات
 
 - الملفات: 35 (إضافة 15 · استبدال 20 · حذف 0)
