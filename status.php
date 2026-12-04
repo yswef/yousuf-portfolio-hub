@@ -30,7 +30,7 @@ if (is_file($ROOT . '/config.php')) {
 
 $required = [
     'index.php', 'config.php', 'core/bootstrap.php', 'core/helpers.php', 'core/db.php', 'core/security.php',
-    'core/i18n.php', 'core/update.php', 'core/team.php', 'core/migrate.php', 'admin/index.php',
+    'core/i18n.php', 'core/update.php', 'core/team.php', 'core/migrate.php', 'core/members.php', 'core/site_courses.php', 'admin/index.php',
     'admin/core/ui.php', 'admin/core/auth.php', 'update_start.php', 'update_step.php',
 ];
 $missing = [];

@@ -55,7 +55,8 @@ try {
     $route = $parts[0] ?? 'home';
     $arg = $parts[1] ?? null;
 
-    $simple = ['docs', 'library', 'tools', 'prompts', 'ready-prompts', 'home', 'about', 'resume', 'projects', 'apps', 'services', 'learning', 'blog', 'contact', 'social', 'privacy'];
+    $simple = ['docs', 'library', 'tools', 'prompts', 'ready-prompts', 'home', 'about', 'resume', 'projects', 'apps', 'services', 'learning', 'blog', 'contact', 'social', 'privacy',
+        'login', 'register', 'verify', 'account'];                 // unified member account (v2.7.0)
     $detail = ['projects', 'apps', 'blog', 'docs', 'ready-prompts'];
     $routeFile = ['ready-prompts' => 'ready_prompts'];                  // route → app/pages/<file>.php when the names differ
     $detailFile = ['ready-prompts' => 'ready_prompts_one'];
