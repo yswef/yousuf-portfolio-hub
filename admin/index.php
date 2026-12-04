@@ -31,7 +31,7 @@ unset($__updFile, $__upd, $__ph);
 require ROOT . '/core/bootstrap.php';
 if (!is_file(ROOT . '/config.php')) redirect(url('install.php'));
 define('LANG', 'ar');                                   // the panel UI is Arabic / RTL
-foreach (['ui', 'crud', 'auth'] as $f) require __DIR__ . '/core/' . $f . '.php';
+foreach (['ui', 'crud', 'auth'] as $f) require_once __DIR__ . '/core/' . $f . '.php';   // once: modules_load() may already have loaded ui/crud
 
 send_security_headers(true);
 header('Cache-Control: no-store');

@@ -1,0 +1,70 @@
+{
+  "schema": "mother-panel.site-map/1.0",
+  "site": {
+    "slug": "academy",
+    "title": "أكاديمية الدروس",
+    "category": "educational",
+    "languages": [
+      "ar"
+    ]
+  },
+  "files": [
+    {
+      "path": "index.php",
+      "sha256": "b5ec7e1f40f1f9f1b605622c799cc72d0e95348ca2ba84f1051b6e881e6f83f7",
+      "order": 1
+    },
+    {
+      "path": "course.php",
+      "sha256": "994878e7a63db9cf8f38f007de8902a690312b5cde7f5f9150a666d84488170c",
+      "order": 2
+    },
+    {
+      "path": "lesson.php",
+      "sha256": "63a3e346710775036dc49fff45f2226a1f3ddd841b6e65d2e9186830aaee7298",
+      "order": 3
+    },
+    {
+      "path": "test.php",
+      "sha256": "af4699640dbde31bcb69ecbcf8e90dff43ba684e4fee6ee08e94fd8767ccd48e",
+      "order": 4
+    },
+    {
+      "path": "_partials/head.php",
+      "sha256": "e5b7d313fc723a956ae1411d9d23dadc64740b3a0395dbcebb563716167e7240",
+      "order": 5
+    },
+    {
+      "path": "_partials/foot.php",
+      "sha256": "324b2bfe33282fb01dfd42e54a07f1ac467627d3153ff00c559b12fa21e312b4",
+      "order": 6
+    },
+    {
+      "path": "assets/style.css",
+      "sha256": "5274cc1fbbbecfc8fcdff12269f82e41c7f5ce3354d4524bcf7e0cf434a4cfa1",
+      "order": 7
+    },
+    {
+      "path": "site.json",
+      "sha256": "d08600ae649d40d930a3a824319a34289aabf18de5224f0583051a4580ac2176",
+      "order": 8
+    },
+    {
+      "path": "README.txt",
+      "sha256": "fa3f364dbed5c9aaf24e28797bcbffd0b30ba83868854ef7c842d77b4c1f6510",
+      "order": 9
+    }
+  ],
+  "tables": [],
+  "settings": {
+    "welcome_text": "تعلّم خطوة بخطوة: سجّل حضورك كل يوم لتفتح الدروس التالية.",
+    "course_currency": "ر.ي"
+  },
+  "notes": "جداول الكورسات (courses · lessons · enrollments · attendance · tests · questions · attempts) تنشئها الحقيبة تلقائياً ولا تُعرَّف هنا.",
+  "verify": [
+    "افتح /s/<slug>/ وتأكد من ظهور قائمة الكورسات",
+    "سجّل حساباً جديداً وأدخل رمز التفعيل",
+    "سجّل في كورس مجاني ثم سجّل حضور اليوم وتأكد من فتح درس اليوم الأول",
+    "ابدأ اختبار المستوى الأول وتأكد من حفظ النتيجة"
+  ]
+}

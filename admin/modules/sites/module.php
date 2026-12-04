@@ -30,6 +30,8 @@ function sites_prompt_for(array $site): string {
 }
 function sites_url(array $s): string { return site_origin() . '/s/' . $s['slug'] . '/'; }
 
+require_once __DIR__ . '/courses.php';        // 🎓 course management views + template download (v2.7.0)
+
 return [
     'title' => ['ar' => 'المواقع المنشورة', 'en' => 'Hosted sites'], 'icon' => '🌐', 'group' => 'content', 'order' => 35, 'version' => 3,
     'schema' => fn(array $T) => sites_schema($T),
@@ -58,6 +60,7 @@ return [
             header('Content-Type: application/json; charset=utf-8'); header('Content-Disposition: attachment; filename="SITE_MAP-' . $s['slug'] . '.json"');
             readfile($f); exit;
         }
+        if ($what === 'course_template') sites_course_template_download();
         adm_back('sites');
     },
     'actions' => [
@@ -101,7 +104,7 @@ return [
             $note = '';
             if ($done && !$site) {
                 $c = site_categories()[(string)val('SELECT category FROM sites WHERE id=?', [$lastId])] ?? null;
-                if ($c && (string)$c['audience'] === 'members') $note = ' · فئة للمسجّلين: تظهر للمالك فقط حتى يُفعَّل الدخول الموحّد (v2.7.0).';
+                if ($c && (string)$c['audience'] === 'members') $note = ' · فئة للمسجّلين: تظهر للأعضاء المفعّلين بعد تسجيل الدخول.';
                 elseif ($c && (string)$c['audience'] === 'admin') $note = ' · خاص بالمالك — لا يظهر للمستخدمين العاديين.';
             }
             if ($done && $site) $note = ' · النسخة السابقة محفوظة ويمكن استرجاعها.';
@@ -186,15 +189,81 @@ return [
             audit('site_category_delete', (string)$c['slug']); flash('تم حذف الفئة.');
             adm_back('sites', ['tab' => 'cats']);
         },
+        /* ---------- 🎓 courses (v2.7.0): data lives in the site's own tables ---------- */
+        'course_save' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            try {
+                site_course_save(['title' => P('title'), 'slug' => P('slug'), 'description' => P('description'), 'level' => P('level'), 'price' => PN('price'),
+                    'is_paid' => PB('is_paid'), 'published' => PB('published'), 'sort' => PN('sort')], PN('id'));
+                audit('course_save', $s['slug'] . ' #' . PN('id')); flash('تم حفظ الكورس.');
+            } catch (Throwable $e) { flash($e->getMessage(), false); }
+            sites_course_back((int)$s['id'], 'courses');
+        },
+        'course_delete' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            site_course_delete(PN('id'));
+            audit('course_delete', $s['slug'] . ' #' . PN('id')); flash('تم حذف الكورس ودروسه واختباراته وتسجيلات أعضائه.');
+            sites_course_back((int)$s['id'], 'courses');
+        },
+        'lesson_save' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            try {
+                site_lesson_save(['course_id' => PN('course'), 'title' => P('title'), 'body' => P('body'), 'day' => PN('day'), 'sort' => PN('sort')], PN('id'));
+                audit('lesson_save', $s['slug'] . ' #' . PN('id')); flash('تم حفظ الدرس.');
+            } catch (Throwable $e) { flash($e->getMessage(), false); }
+            sites_course_back((int)$s['id'], 'lessons', ['course' => PN('course')]);
+        },
+        'lesson_delete' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            site_lesson_delete(PN('id'));
+            audit('lesson_delete', $s['slug'] . ' #' . PN('id')); flash('تم حذف الدرس.');
+            sites_course_back((int)$s['id'], 'lessons', ['course' => PN('course')]);
+        },
+        'test_save' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            try {
+                $tid = site_test_save(['course_id' => PN('course'), 'title' => P('title'), 'level' => PN('level'), 'pass_score' => PN('pass_score'), 'sort' => PN('sort')], PN('id'));
+                audit('test_save', $s['slug'] . ' #' . $tid); flash('تم حفظ الاختبار.');
+            } catch (Throwable $e) { flash($e->getMessage(), false); }
+            sites_course_back((int)$s['id'], 'tests', ['course' => PN('course')]);
+        },
+        'test_delete' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            site_test_delete(PN('id'));
+            audit('test_delete', $s['slug'] . ' #' . PN('id')); flash('تم حذف الاختبار وأسئلته ومحاولات الأعضاء.');
+            sites_course_back((int)$s['id'], 'tests', ['course' => PN('course')]);
+        },
+        'question_save' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            try {
+                site_question_save(['test_id' => PN('test'), 'q' => P('q'), 'options' => [P('opt0'), P('opt1'), P('opt2'), P('opt3')], 'answer' => PN('answer'), 'sort' => PN('sort')], PN('id'));
+                audit('question_save', $s['slug'] . ' #' . PN('id')); flash('تم حفظ السؤال.');
+            } catch (Throwable $e) { flash($e->getMessage(), false); }
+            sites_course_back((int)$s['id'], 'tests', ['course' => PN('course'), 'test' => PN('test')]);
+        },
+        'question_delete' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            site_question_delete(PN('id'));
+            audit('question_delete', $s['slug'] . ' #' . PN('id')); flash('تم حذف السؤال.');
+            sites_course_back((int)$s['id'], 'tests', ['course' => PN('course'), 'test' => PN('test')]);
+        },
+        'enrollment_status' => function (): void {
+            $s = sites_course_site(PN('site')); if (!$s) { flash('الموقع غير موجود.', false); adm_back('sites', ['tab' => 'courses']); }
+            $ok = site_course_set_enrollment(PN('id'), P('status'));
+            audit('enrollment_status', $s['slug'] . ' #' . PN('id') . ' → ' . P('status'));
+            flash($ok ? 'تم تحديث حالة التسجيل.' : 'تعذّر تحديث الحالة.', $ok);
+            sites_course_back((int)$s['id'], 'members');
+        },
     ],
     'view' => function (array $mod): void {
         sites_ensure_schema();
         $tab = (string)($_GET['tab'] ?? 'list');
         adm_h('المواقع والصفحات والتوثيقات', 'ارفع ما شئت: يُكتشف النوع والصفحات وخريطة التثبيت تلقائياً ويبقى متزامناً مع اللوحة.');
         echo '<div class="row" style="margin-bottom:14px">';
-        foreach (['list' => '🌐 المواقع', 'prompt' => '📋 مولّد البرومتات', 'cats' => '🗂 فئات المواقع'] as $k => $l)
+        foreach (['list' => '🌐 المواقع', 'prompt' => '📋 مولّد البرومتات', 'cats' => '🗂 فئات المواقع', 'courses' => '🎓 الكورسات'] as $k => $l)
             echo '<a class="btn sm ' . ($tab === $k ? '' : 'ghost') . '" href="' . adm_url('sites', ['tab' => $k]) . '">' . $l . '</a>';
         echo '</div>';
+        if ($tab === 'courses') { sites_courses_view(); return; }
         if ($tab === 'prompt') { sites_prompt_view(); return; }
         if ($tab === 'cats') { sites_cats_view(); return; }
         if (isset($_GET['edit'])) { sites_edit((int)$_GET['edit']); return; }
@@ -339,6 +408,7 @@ function sites_prompt_view(): void {
     $o = ['title' => $title, 'slug' => $slug, 'description' => $desc, 'pages' => array_values(array_filter(array_map('trim', explode('،', str_replace(',', '،', $pages))))), 'php' => $php, 'extra' => $extra];
     $text = site_prompt($cat, $o);
     $dl = adm_url('sites', ['dl' => 'prompt', 'cat' => $catSlug, 'title' => $title, 'slug' => $slug, 'description' => $desc, 'pages' => $pages, 'php' => $php ? 1 : 0, 'extra' => $extra]);
+    if ($catSlug === 'educational') echo '<div class="note ok">🎓 لمواقع الكورسات: <a href="' . adm_url('sites', ['dl' => 'course_template']) . '">نزّل قالب موقع كورسات جاهز</a> (يرفع فوراً ويعمل بدوال الحقيبة) — أو انسخ البرومت أدناه ليطوّر النموذج موقعاً مخصصاً.</div>';
     echo '<div class="panel"><h2>البرومت — ' . e(site_category_label($cat)) . '</h2><textarea class="prompt-box" readonly style="min-height:420px">' . e($text) . '</textarea><div class="row" style="margin-top:10px">'
        . '<button type="button" class="btn" data-copy="' . e($text) . '">📋 نسخ البرومت</button><a class="btn ghost" href="' . e($dl) . '">⬇ تنزيل كملف HTML تفاعلي</a></div></div>';
 }

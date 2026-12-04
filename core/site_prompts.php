@@ -55,9 +55,11 @@ if (!function_exists('site_prompt_account')) {
             '• الحساب موحّد من اللوحة الأم: لا نموذج تسجيل أو دخول خاص بالموقع.',
         ];
         if ($php) {
-            $l[] = '• في أول كل صفحة محمية: site_require_member(); — وللحصول على الحساب الحالي: $u = site_member(); (مصفوفة فيها id و email و display_name، أو null للزائر).';
+            $l[] = '• في أول كل صفحة محمية: site_require_member(); — يحوّل الزائر إلى صفحة الدخول الموحّدة ثم يعيده إلى الصفحة نفسها.';
+            $l[] = '• الحساب الحالي: $u = site_member(); (مصفوفة فيها id و email و name و status و since، أو null للزائر أو لحساب غير مفعّل).';
+            $l[] = '• روابط جاهزة لصفحات الحساب: site_member_login_url() · site_member_register_url() · site_member_account_url().';
             $l[] = '• مزامنة بيانات الحساب بين الأجهزة: site_sync_get(\'مفتاح\') و site_sync_set(\'مفتاح\', $value) — احفظ بها التقدّم والإعدادات والمفضلة، ولا تعتمد على المتصفح وحده.';
-            $l[] = '• حتى يُفعَّل الدخول الموحّد (v2.7.0) تُرجع site_member() قيمة null: اجعل الصفحة تعمل للزائر بلا أخطاء، وأخفِ المحتوى الخاص بدل أن تعرضه.';
+            $l[] = '• الزائر (site_member() = null) يجب أن يرى الصفحة بلا أخطاء: أخفِ المحتوى الخاص بدل أن تعرضه، ولا تنشئ نموذج تسجيل أو دخولاً خاصاً بالموقع.';
         } else {
             $l[] = '• في المواقع الثابتة لا يوجد حساب: اجعل الصفحة تعمل كاملة للزائر، واحفظ تفضيلاته محلياً داخل try/catch (الموقع العام يعمل في أصل معزول قد يمنع التخزين المحلي).';
         }
@@ -73,6 +75,7 @@ if (!function_exists('site_prompt_kit')) {
             '■ حقيبة الموقع (PHP) — يوفّرها النظام، لا تكتبها:',
             '• في أول كل ملف PHP: require_once __DIR__ . \'/_kit/site.php\'; (النظام ينشئ هذا الملف ويحدّثه).',
             '• قاعدة البيانات الموحّدة (استعلامات محمية فقط): site_rows($sql, $params) · site_row() · site_val() · site_q() · site_ins($table, $data) · site_upd($table, $data, $where, $params) · site_del($table, $where, $params).',
+            '• الكورسات (v2.7.0): دوال جاهزة تنشئ جداولها بنفسها — site_courses() · site_course($slug) · site_course_lessons($id) · site_course_enroll($id) · site_course_attend($id) · site_course_progress($id) · site_course_lesson_open($lesson) · site_course_tests($id) · site_test_questions($id) · site_test_submit($id, $answers) · site_test_best($id) · site_test_unlocked($test) · site_course_level($id). لا تُعرّف جداول courses/lessons/enrollments/tests/questions في SITE_MAP.json.',
             '• الجداول: اكتب {اسم_الجدول} داخل الاستعلام (مثلاً: site_rows("SELECT * FROM {lessons} WHERE course_id=? ORDER BY sort", [$id])) والنظام يحوّله إلى site_<slug>_<اسم_الجدول>. أنشئ الجدول مرة واحدة بـ site_ensure_table(\'lessons\', \'title VARCHAR(190) NOT NULL, body TEXT NULL, sort INT DEFAULT 0\') — والنظام ينشئه تلقائياً من خريطة التثبيت.',
             '• الإعدادات: site_setting(\'key\', \'قيمة افتراضية\') و site_set_setting(\'key\', $value).',
             '• الاستجابات: site_json([\'data\' => …]) للـ AJAX (تطبع JSON وتخرج).',
@@ -128,11 +131,13 @@ if (!function_exists('site_prompt_category_rules')) {
                 '• الموقع للمالك فقط ولا يظهر للمستخدمين العاديين — لا تضع روابط مشاركة عامة ولا تطلب حساباً.',
             ],
             'educational' => [
-                '• الصفحة الرئيسية عامة وتعرض الكورسات (مجانية ومدفوعة).',
-                '• صفحة لكل كورس (المحتوى، المستوى، السعر، عدد الدروس) وصفحة لكل درس.',
-                '• التسجيل في الكورس والدروس للمسجّلين: site_require_member() في صفحات الدروس، وحفظ التقدّم بـ site_sync_set(\'progress\', …).',
-                '• جداول مقترحة: courses · lessons · enrollments — بمعرّفات ثابتة حتى يقرأها تطبيق الجوال لاحقاً من اللوحة الأم.',
-                '• لا تنفّذ الدفع الإلكتروني: الكورس المدفوع يُفعَّل يدوياً من لوحة التحكم (حقل is_paid في جدول الكورس).',
+                '• الصفحة الرئيسية عامة وتعرض الكورسات (مجانية ومدفوعة) من site_courses().',
+                '• صفحة لكل كورس (المحتوى، المستوى، السعر، عدد الدروس) وصفحة لكل درس — الدروس والاختبارات site_require_member() في أولها.',
+                '• استخدم دوال الحقيبة الجاهزة (لا تنشئ جداولك للكورسات): site_course_enroll($id) للتسجيل، site_course_attend($id) لتسجيل الحضور اليومي، site_course_lesson_open($lesson) لمعرفة ما إذا كان الدرس مفتوحاً، site_course_progress($id) لشريط التقدّم.',
+                '• الاختبارات بمستويات: site_course_tests($id) · site_test_questions($id) · site_test_submit($id, $answers) · site_test_best($id) · site_test_unlocked($test).',
+                '• كل نموذج POST فيه site_csrf_field() ويُفحص بـ site_csrf_ok() قبل الحفظ.',
+                '• لا تنفّذ الدفع الإلكتروني: الكورس المدفوع يُسجَّل فيه العضو ويبقى pending، والمالك يفعّله من لوحة التحكم ← المواقع ← 🎓 الكورسات ← المسجّلون. المحتوى كله يُدار من اللوحة نفسها، فلا تبني صفحة إدارة داخل الموقع.',
+                '• أزرار الدخول والحساب من site_member_login_url() و site_member_account_url() — لا نموذج دخول داخل الموقع.',
             ],
             'docs' => [
                 '• صفحة لكل موضوع، وفهرس جانبي من site_pages()، وبحث فوري في العناوين والمحتوى.',

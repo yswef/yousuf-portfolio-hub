@@ -1,0 +1,13 @@
+{
+  "title": "أكاديمية الدروس",
+  "category": "educational",
+  "description": "كورسات مجانية ومدفوعة مع حضور يومي يفتح الدروس يوماً بيوم واختبارات بمستويات.",
+  "colors": {"primary": "#0d9488", "background": "#0b1220"},
+  "languages": ["ar"],
+  "pages": [
+    {"file": "index.php", "title": "الكورسات"},
+    {"file": "course.php", "title": "صفحة الكورس"},
+    {"file": "lesson.php", "title": "الدرس"},
+    {"file": "test.php", "title": "الاختبار"}
+  ]
+}

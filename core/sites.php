@@ -9,6 +9,10 @@ declare(strict_types=1);
  * - PHP sites (owner only, full trust) run through the router with the shared database via core/site_kit.php;
  * - unified footer + logo link + floating "back to control panel" button (control-panel sessions only);
  * - generated sitemap (sitemap.html / sitemap.xml), unified 404, long-lived cache for assets, previous version kept with restore.
+ *
+ * v2.7.0 — "دخول الأعضاء الموحّد": pages marked «للمسجّلين» are now enforced with the unified member login
+ * (core/members.php). Signed-out visitors are sent to the login page and return to the page afterwards;
+ * admins keep full access.
  */
 
 const SITE_EXT = ['html', 'htm', 'css', 'js', 'mjs', 'json', 'txt', 'md', 'xml', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'map', 'mp4', 'webm', 'mp3', 'pdf'];
@@ -330,8 +334,13 @@ function site_access(array $site, ?array $page): string {
     }
     return $cat && in_array((string)$cat['audience'], ['public', 'members'], true) ? (string)$cat['audience'] : 'public';
 }
-/** May the current visitor open this level? Members-only is enforced as admin-only until the unified login (v2.7.0) exists. */
-function site_can_view(string $access, bool $admin): bool { return $access === 'public' || $admin; }
+/** May the current visitor open this level? public → everyone · members → signed-in members (v2.7.0) and admins · admin → admins only. */
+function site_can_view(string $access, bool $admin, ?bool $member = null): bool {
+    if ($access === 'public' || $admin) return true;
+    if ($access !== 'members') return false;
+    return $member ?? (function_exists('member_signed_in') && member_signed_in());
+}
+/** True when a signed-out visitor may not open the site itself (members-only or admin-only). */
 function site_hidden_for_visitors(array $site): bool { return site_access($site, null) !== 'public'; }
 
 /* ------------------------------------------------------------------ unified footer / logo / floating button */
@@ -438,12 +447,17 @@ function site_error_page(array $site, bool $admin): never {
     if ($admin && cfg('debug')) $body .= '<pre dir="ltr" style="white-space:pre-wrap;text-align:start;background:#0b1622;border:1px solid #1e3346;border-radius:12px;padding:12px;font-size:.78rem">' . e((string)($GLOBALS['YD_SITE_ERROR'] ?? '')) . '</pre>';
     site_page_shell('خطأ', $body, 500);
 }
-/** Locked page: admin-only pages offer the control-panel login; members-only pages wait for the unified login (v2.7.0). */
+/** Locked page: members-only pages send the visitor to the unified login (and back); admin-only pages offer the control-panel login. */
 function site_lock_page(string $slug, string $path, string $access = 'admin'): never {
     $next = rawurlencode(url('s/' . $slug . '/' . $path));
     if ($access === 'members') {
-        $body = '<div style="font-size:56px">👥</div><h2>هذه الصفحة للمسجّلين</h2><p style="color:#8fa9c3;line-height:1.9">تسجيل الدخول الموحّد للمسجّلين يُفعَّل في التحديث القادم (v2.7.0). حتى ذلك الحين تظهر هذه الصفحة للمالك فقط.</p>'
-              . '<a href="' . e(url('')) . '" style="display:inline-block;margin-top:8px;padding:10px 26px;border-radius:12px;background:#2dd4bf;color:#04121a;font-weight:700;text-decoration:none">الموقع الأساسي</a>';
+        $here = url('s/' . $slug . '/' . $path);
+        if (function_exists('member_current') && member_current()) {          // signed in, but the activation code was never entered
+            $body = '<div style="font-size:56px">👥</div><h2>فعّل حسابك أولاً</h2><p style="color:#8fa9c3;line-height:1.9">هذه الصفحة للمسجّلين، وحسابك لم يُفعَّل بعد.</p>'
+                  . '<a href="' . e(member_verify_url()) . '" style="display:inline-block;margin-top:8px;padding:10px 26px;border-radius:12px;background:#2dd4bf;color:#04121a;font-weight:700;text-decoration:none">إدخال رمز التفعيل</a>';
+            site_page_shell('👥', $body, 403);
+        }
+        redirect(member_login_url($here));
     } else {
         $body = '<div style="font-size:56px">🔒</div><h2>هذه الصفحة خاصة</h2><p style="color:#8fa9c3;line-height:1.9">تظهر للمدير فقط بعد تسجيل الدخول.</p>'
               . '<a href="' . e(url('admin/') . '?next=' . $next) . '" style="display:inline-block;margin-top:8px;padding:10px 26px;border-radius:12px;background:#2dd4bf;color:#04121a;font-weight:700;text-decoration:none">تسجيل الدخول</a>';
@@ -453,10 +467,10 @@ function site_lock_page(string $slug, string $path, string $access = 'admin'): n
 
 /* ------------------------------------------------------------------ sitemap */
 
-function site_visible_pages(array $site, bool $admin): array {
+function site_visible_pages(array $site, bool $admin, ?bool $member = null): array {
     $out = [];
     foreach (rows('SELECT * FROM site_pages WHERE site_id=? ORDER BY sort, id', [$site['id']]) as $p) {
-        if (site_can_view(site_access($site, $p), $admin)) $out[] = $p;
+        if (site_can_view(site_access($site, $p), $admin, $member)) $out[] = $p;
     }
     return $out;
 }
@@ -491,7 +505,7 @@ function site_serve_upload(array $site, string $name, bool $admin): never {
     if (!preg_match('/^[a-z0-9]{8,60}\.(jpg|jpeg|png|webp|gif|pdf|zip|txt|md|csv|mp4|webm|mp3|docx|xlsx|pptx)$/i', $name)) site_not_found($site);
     $dir = site_upload_dir($slug); $real = realpath($dir . '/' . $name); $base = realpath($dir);
     if (!$real || !$base || !str_starts_with($real, $base . DIRECTORY_SEPARATOR) || !is_file($real)) site_not_found($site);
-    if (!site_can_view(site_access($site, null), $admin)) site_not_found($site);
+    if (!site_can_view(site_access($site, null), $admin, member_signed_in())) site_not_found($site);
     $mime = SITE_MIME[strtolower(pathinfo($real, PATHINFO_EXTENSION))] ?? 'application/octet-stream';
     header('Content-Type: ' . $mime); header('X-Content-Type-Options: nosniff'); header('Cache-Control: public, max-age=604800');
     header('Content-Length: ' . filesize($real));
@@ -526,12 +540,13 @@ function site_serve_php(array $site, string $clean, string $real, bool $admin): 
     }
     echo $out; exit;
 }
-/** Serves /s/<slug>/<path>. Access: admin (private / hidden type / admin page), members (admin-only until v2.7.0) or public. */
+/** Serves /s/<slug>/<path>. Access: admin (private / hidden type / admin page), members (signed-in members, v2.7.0) or public. */
 function site_serve(string $slug, string $path): never {
     sites_ensure_schema();
     $site = preg_match('/^[a-z0-9][a-z0-9-]{0,79}$/', $slug) ? row('SELECT * FROM sites WHERE slug=?', [$slug]) : null;
     if (!$site) site_not_found(null);
     $admin = is_admin_viewer();
+    $member = member_signed_in();
     $path = trim($path, '/');
     if ($path === 'sitemap.xml') site_sitemap_xml($site, $admin);
     if ($path === 'sitemap.html') site_sitemap_html($site, $admin);
@@ -551,7 +566,7 @@ function site_serve(string $slug, string $path): never {
     if ($clean === null || preg_match('#(^|/)_#', $clean)) site_not_found($site);               // _kit/, _partials/… are includes, never pages
     if (!$real || !$base || !str_starts_with($real, $base . DIRECTORY_SEPARATOR) || !is_file($real) || !isset(SITE_MIME[$ext]) || ($ext === 'php' && !$withPhp)) site_not_found($site);
     $access = site_access($site, $page);
-    if (!site_can_view($access, $admin)) { if ($page || in_array($ext, ['html', 'htm', 'php'], true)) site_lock_page($slug, $path, $access); site_not_found($site); }
+    if (!site_can_view($access, $admin, $member)) { if ($page || in_array($ext, ['html', 'htm', 'php'], true)) site_lock_page($slug, $path, $access); site_not_found($site); }
 
     // Hosted sites never inherit the hub's script policy: they are self-contained pages with their own inline CSS/JS.
     $public = $access === 'public';

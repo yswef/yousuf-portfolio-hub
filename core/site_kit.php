@@ -10,9 +10,12 @@ declare(strict_types=1);
  * The file _kit/site.php inside the site simply requires this file:
  *     require_once __DIR__ . '/_kit/site.php';
  *
- * Account functions (site_member / site_require_member / site_sync_get / site_sync_set) are the contract of the
- * unified login that ships in v2.7.0: until then no visitor is "signed in", so members-only content stays hidden.
+ * Account functions (site_member / site_require_member / site_sync_get / site_sync_set) use the unified member
+ * login (core/members.php, v2.7.0): one account for the hub and every hosted site.
+ * Course functions (courses, lessons, daily attendance, tests with levels) live in core/site_courses.php.
  */
+
+require_once __DIR__ . '/site_courses.php';
 
 function site_kit_boot(array $site): void {
     site_kit_use($site);
@@ -48,7 +51,7 @@ function site_kit_ensure_file(string $slug): void {
     if (isset($done[$slug])) return;
     $done[$slug] = true;
     $f = site_dir($slug) . '/_kit/site.php';
-    $canonical = "<?php\n// _kit/site.php — حقيبة الموقع: provided by the Mother Panel (v2.6.0). Do not edit; the panel keeps it up to date.\nrequire_once dirname(__DIR__, 4) . '/core/site_kit.php';\n";
+    $canonical = "<?php\n// _kit/site.php — حقيبة الموقع: provided by the Mother Panel (v2.7.0). Do not edit; the panel keeps it up to date.\nrequire_once dirname(__DIR__, 4) . '/core/site_kit.php';\n";
     if (is_file($f) && (string)file_get_contents($f) === $canonical) return;
     if (!is_dir(dirname($f))) @mkdir(dirname($f), 0755, true);
     @file_put_contents($f, $canonical);
@@ -181,18 +184,43 @@ function site_url(string $path = ''): string { return site_kit_base_url() . ltri
 function site_asset(string $path): string { return site_kit_base_url() . ltrim($path, '/'); }
 function site_sitemap_url(): string { return site_kit_base_url() . 'sitemap.html'; }
 
-/* ------------------------------------------------------------------ account + sync (contract of v2.7.0) */
+/* ------------------------------------------------------------------ account + sync (unified login, v2.7.0) */
 
-/** The signed-in account of the unified login, or null. No visitor is signed in before v2.7.0. */
-function site_member(): ?array { return null; }
-/** Call at the top of every members-only page: visitors get the branded "members only" screen. */
+/** The signed-in member of the unified login: ['id','email','name','status','since'] — or null (visitors, unverified or disabled accounts). */
+function site_member(): ?array {
+    $m = function_exists('member_current') ? member_current() : null;
+    if (!$m || (int)($m['verified'] ?? 0) !== 1 || (string)$m['status'] !== 'active') return null;
+    return ['id' => (int)$m['id'], 'email' => (string)$m['email'], 'name' => (string)($m['display_name'] ?? ''), 'status' => (string)$m['status'], 'since' => (int)$m['created']];
+}
+/** Call at the top of every members-only page: visitors go to the unified login and come back here after signing in. */
 function site_require_member(): void {
     if (site_member()) return;
-    site_page_shell('👥', '<div style="font-size:56px">👥</div><h2>هذه الصفحة للمسجّلين</h2><p style="color:#8fa9c3;line-height:1.9">تسجيل الدخول الموحّد للمسجّلين يُفعَّل في التحديث القادم (v2.7.0).</p>', 403);
+    if (function_exists('member_current') && member_current()) redirect(member_verify_url());      // signed in, but the activation code was never entered
+    redirect(member_login_url((string)($_SERVER['REQUEST_URI'] ?? '')));
 }
-/** Account data kept in sync across devices (progress, favourites, settings). null until the unified login exists. */
-function site_sync_get(string $key = '') { return null; }
-function site_sync_set(string $key, $value): bool { return false; }
+/** Links to the unified account pages (login / register / account) for this site's own navigation. */
+function site_member_login_url(): string { return member_login_url(site_kit_base_url()); }
+function site_member_register_url(): string { return member_register_url(site_kit_base_url()); }
+function site_member_account_url(): string { return member_account_url(); }
+/** Account data kept in sync across devices (progress, favourites, settings) for THIS site. null when signed out. */
+function site_sync_get(string $key = '') {
+    $m = function_exists('member_current') ? member_current() : null;
+    if (!$m) return null;
+    $all = member_sync_all((int)$m['id']);
+    $site = $all['sites'][site_kit_slug()] ?? [];
+    if (!is_array($site)) $site = [];
+    return $key === '' ? $site : ($site[$key] ?? null);
+}
+function site_sync_set(string $key, $value): bool {
+    $m = function_exists('member_current') ? member_current() : null;
+    if (!$m || $key === '') return false;
+    $slug = site_kit_slug();
+    return member_sync_write((int)$m['id'], static function (array &$all) use ($slug, $key, $value): void {
+        if (!isset($all['sites']) || !is_array($all['sites'])) $all['sites'] = [];
+        if (!isset($all['sites'][$slug]) || !is_array($all['sites'][$slug])) $all['sites'][$slug] = [];
+        $all['sites'][$slug][$key] = $value;
+    });
+}
 
 /* ------------------------------------------------------------------ uploads */
 

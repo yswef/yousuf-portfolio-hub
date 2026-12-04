@@ -55,9 +55,9 @@ function modules_load(): array {
 /** Creates/updates all tables (core + modules) and runs each module's seed once. Returns a log. */
 function migrate_all(): array {
     $log = []; $T = schema_types();
-    $coreV = 4;      // v4: app_pairings (token sync) — every statement is idempotent, so re-running is safe
+    $coreV = 5;      // v5: members / member_sessions (unified login) — every statement is idempotent, so re-running is safe
     if ((int)setting('mv__core', '0') < $coreV) {
-        run_sql_list(array_merge(core_schema($T), mother_panel_schema($T), team_schema($T)), $log, 'core');
+        run_sql_list(array_merge(core_schema($T), mother_panel_schema($T), team_schema($T), members_schema($T)), $log, 'core');
         set_setting('mv__core', (string)$coreV); $log[] = 'core: v' . $coreV . ' ok';
     }
     foreach (modules_load() as $id => $m) {
